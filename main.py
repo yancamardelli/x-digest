@@ -20,7 +20,7 @@ DEFAULT_ACCOUNTS = "huggingface,satyanadella,karpathy,BillGates"
 DEFAULT_INSTANCES = "nitter.netbub.com,xcopy.uk,shitter.privacy2026.st"
 # Qualquer API compatível com a da OpenAI serve: troque LLM_BASE_URL, LLM_MODEL e LLM_API_KEY.
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/140.0 Safari/537.36"

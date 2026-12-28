@@ -42,7 +42,7 @@ o valor antigo: cole a lista completa.
 |---|---|
 | `NITTER_INSTANCES` | `nitter.netbub.com,xcopy.uk,shitter.privacy2026.st` |
 | `FEED_BATCH_SIZE` | `1` (um feed por conta); `0` junta todas num só feed |
-| `LLM_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` |
+| `LLM_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `LLM_BASE_URL` | `https://integrate.api.nvidia.com/v1` (qualquer API compatível com a da OpenAI) |
 
 ## 3. Primeiro teste

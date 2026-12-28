@@ -101,7 +101,7 @@ with mock.patch.dict(os.environ, CONFIG, clear=True), \
      mock.patch.object(main.requests, "post", return_value=reply) as post:
     assert main.summarize({"a": []}) == "<p>ok</p>"
 assert post.call_args.args[0] == "https://integrate.api.nvidia.com/v1/chat/completions"
-assert post.call_args.kwargs["json"]["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+assert post.call_args.kwargs["json"]["model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 # LLM fora do ar: envia a lista sem resumo e termina com erro
 with mock.patch.dict(os.environ, CONFIG, clear=True), \
