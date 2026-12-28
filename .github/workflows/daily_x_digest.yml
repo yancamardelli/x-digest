@@ -36,7 +36,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           X_ACCOUNTS: ${{ secrets.X_ACCOUNTS }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
@@ -45,5 +45,6 @@ jobs:
           RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
           NITTER_INSTANCES: ${{ vars.NITTER_INSTANCES }}
           FEED_BATCH_SIZE: ${{ vars.FEED_BATCH_SIZE }}
-          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
           LOOKBACK_HOURS: ${{ inputs.lookback_hours }}

@@ -1,4 +1,4 @@
-"""Resumo diário do X: RSS do Nitter -> Claude -> e-mail."""
+"""Resumo diário do X: RSS do Nitter -> LLM gratuito -> e-mail."""
 import html
 import json
 import logging
@@ -12,14 +12,15 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from urllib.parse import urlparse
 
-import anthropic
 import feedparser
 import nh3
 import requests
 
 DEFAULT_ACCOUNTS = "huggingface,satyanadella,karpathy,BillGates"
 DEFAULT_INSTANCES = "nitter.netbub.com,xcopy.uk,shitter.privacy2026.st"
-DEFAULT_MODEL = "claude-haiku-4-5"
+# Qualquer API compatível com a da OpenAI serve: troque LLM_BASE_URL, LLM_MODEL e LLM_API_KEY.
+DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
+DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/140.0 Safari/537.36"
@@ -126,17 +127,46 @@ def collect(accounts, instances, since, batch_size):
     return grouped, failed
 
 
-def summarize(grouped, model):
-    message = anthropic.Anthropic(max_retries=4).messages.create(
-        model=model,
-        max_tokens=16000,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": json.dumps(grouped, ensure_ascii=False)}],
-        timeout=600,
-    )
-    text = "".join(block.text for block in message.content if block.type == "text")
-    if message.stop_reason == "max_tokens":
-        log.warning("Resumo cortado em max_tokens; as postagens em falta vão no fim.")
+def summarize(grouped):
+    base_url = env("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+    payload = {
+        "model": env("LLM_MODEL", DEFAULT_MODEL),
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps(grouped, ensure_ascii=False)},
+        ],
+        "temperature": 0.3,
+        "max_tokens": 16384,
+    }
+    if "nvidia.com" in base_url:
+        # Sem "pensamento": mais rápido e sem gastar o limite de saída.
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
+
+    for attempt in range(1, 5):
+        try:
+            response = requests.post(
+                f"{base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {env('LLM_API_KEY')}"},
+                json=payload,
+                timeout=240,
+            )
+            response.raise_for_status()
+            break
+        except requests.RequestException as error:
+            status = getattr(error.response, "status_code", None)
+            # 4xx (chave ou modelo errado) não se resolve repetindo; 429 sim.
+            if attempt == 4 or (status and status < 500 and status != 429):
+                raise
+            log.warning("LLM falhou (tentativa %d): %s", attempt, status or type(error).__name__)
+            time.sleep(20 * attempt)
+
+    choice = response.json()["choices"][0]
+    content = choice["message"].get("content") or ""
+    text = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
+    if not text:
+        raise ValueError("o modelo devolveu uma resposta vazia")
+    if choice.get("finish_reason") == "length":
+        log.warning("Resumo cortado no limite; as postagens que faltam vão no fim.")
     return text
 
 
@@ -195,7 +225,7 @@ def main():
         log.error("MODE inválido: %s", mode)
         return 1
     smtp_vars = ["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "RECIPIENT_EMAILS"]
-    required = {"full": ["ANTHROPIC_API_KEY", *smtp_vars], "collect": [], "email": smtp_vars}[mode]
+    required = {"full": ["LLM_API_KEY", *smtp_vars], "collect": [], "email": smtp_vars}[mode]
     absent = [name for name in required if not env(name)]
     if absent:
         log.error("Configuração ausente: %s", ", ".join(absent))
@@ -234,9 +264,15 @@ def main():
         # Falha parcial sem postagens: deixa a execução vermelha para não passar despercebida.
         return 1 if failed else 0
 
-    summary = summarize(grouped, env("ANTHROPIC_MODEL", DEFAULT_MODEL))
+    code = 0
+    try:
+        summary = summarize(grouped)
+    except (requests.RequestException, ValueError, KeyError, IndexError) as error:
+        # API gratuita pode falhar: envia a lista sem resumo e deixa a execução vermelha.
+        log.error("Sem resumo: %s", error)
+        summary, code = "<p><strong>O resumo por IA falhou hoje.</strong></p>", 1
     send_email(f"Resumo Diário do X - {today}", build_html(summary, grouped, failed, instances))
-    return 0
+    return code
 
 
 if __name__ == "__main__":

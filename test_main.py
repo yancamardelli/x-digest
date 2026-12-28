@@ -29,7 +29,7 @@ RSS = (
 ).encode()
 
 CONFIG = {
-    "ANTHROPIC_API_KEY": "teste", "SMTP_HOST": "smtp.invalid", "SMTP_USER": "eu@exemplo.com",
+    "LLM_API_KEY": "teste", "SMTP_HOST": "smtp.invalid", "SMTP_USER": "eu@exemplo.com",
     "SMTP_PASSWORD": "teste", "RECIPIENT_EMAILS": " a@exemplo.com , b@exemplo.com,",
     "X_ACCOUNTS": "huggingface", "NITTER_INSTANCES": "caida.invalid,nitter.netbub.com",
 }
@@ -42,12 +42,12 @@ def response(content):
 def run(get, summary="<h2>Destaques</h2><script>x()</script>", **extra):
     with mock.patch.dict(os.environ, {**CONFIG, **extra}, clear=True), \
          mock.patch.object(main.requests, "get", side_effect=get), \
-         mock.patch.object(main, "summarize", return_value=summary) as claude, \
+         mock.patch.object(main, "summarize", return_value=summary) as llm, \
          mock.patch.object(main.smtplib, "SMTP") as smtp:
         smtp.return_value.__enter__.return_value.send_message.return_value = {}
         code = main.main()
     server = smtp.return_value.__enter__.return_value
-    return code, claude, server.send_message
+    return code, llm, server.send_message
 
 
 def fallback(url, **_):
@@ -64,7 +64,7 @@ with mock.patch("smtplib.SMTP") as s:
     s.return_value.__enter__.return_value.send_message.return_value = {}
     with mock.patch.dict(os.environ, CONFIG, clear=True), \
          mock.patch.object(main.requests, "get", side_effect=fallback), \
-         mock.patch.object(main, "summarize", return_value="<p>ok</p><script>x()</script>") as claude:
+         mock.patch.object(main, "summarize", return_value="<p>ok</p><script>x()</script>") as llm:
         assert main.main() == 0
     sent = s.return_value.__enter__.return_value.send_message
     message = sent.call_args.args[0]
@@ -74,24 +74,44 @@ with mock.patch("smtplib.SMTP") as s:
     assert "https://x.com/huggingface/status/1" in body
     assert "https://x.com/outra/status/2" in body
     assert "status/3" not in body and "<script" not in body and "nitter" not in body
-    assert list(claude.call_args.args[0]) == ["huggingface"]
+    assert list(llm.call_args.args[0]) == ["huggingface"]
 
-# sem postagens na janela: não chama o Claude nem envia e-mail
-code, claude, send = run(fallback, LOOKBACK_HOURS="1")
-assert code == 0 and not claude.called and not send.called
+# sem postagens na janela: não chama o LLM nem envia e-mail
+code, llm, send = run(fallback, LOOKBACK_HOURS="1")
+assert code == 0 and not llm.called and not send.called
 
 # todas as instâncias falham: envia alerta
-code, claude, send = run(down)
-assert code == 1 and not claude.called
+code, llm, send = run(down)
+assert code == 1 and not llm.called
 assert send.call_args.args[0]["Subject"].startswith("ALERTA")
 
-# modo collect: sem segredos, sem Claude, sem e-mail
-code, claude, send = run(fallback, MODE="collect", ANTHROPIC_API_KEY="", SMTP_PASSWORD="")
-assert code == 0 and not claude.called and not send.called
+# modo collect: sem segredos, sem LLM, sem e-mail
+code, llm, send = run(fallback, MODE="collect", LLM_API_KEY="", SMTP_PASSWORD="")
+assert code == 0 and not llm.called and not send.called
 
-# modo email: envia sem ler feeds nem chamar o Claude
-code, claude, send = run(down, MODE="email", ANTHROPIC_API_KEY="")
-assert code == 0 and not claude.called
+# modo email: envia sem ler feeds nem chamar o LLM
+code, llm, send = run(down, MODE="email", LLM_API_KEY="")
+assert code == 0 and not llm.called
 assert send.call_args.args[0]["Subject"].startswith("Teste")
+
+# chamada ao LLM: URL, modelo e remoção do <think>
+reply = mock.Mock(raise_for_status=lambda: None)
+reply.json.return_value = {"choices": [{"message": {"content": "<think>x</think><p>ok</p>"}, "finish_reason": "stop"}]}
+with mock.patch.dict(os.environ, CONFIG, clear=True), \
+     mock.patch.object(main.requests, "post", return_value=reply) as post:
+    assert main.summarize({"a": []}) == "<p>ok</p>"
+assert post.call_args.args[0] == "https://integrate.api.nvidia.com/v1/chat/completions"
+assert post.call_args.kwargs["json"]["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+
+# LLM fora do ar: envia a lista sem resumo e termina com erro
+with mock.patch.dict(os.environ, CONFIG, clear=True), \
+     mock.patch.object(main.requests, "get", side_effect=fallback), \
+     mock.patch.object(main, "summarize", side_effect=requests.Timeout("timeout")), \
+     mock.patch.object(main.smtplib, "SMTP") as smtp:
+    server = smtp.return_value.__enter__.return_value
+    server.send_message.return_value = {}
+    assert main.main() == 1
+body = server.send_message.call_args.args[0].get_payload()[0].get_payload(decode=True).decode()
+assert "status/1" in body and "falhou" in body
 
 print("OK: todos os testes passaram")

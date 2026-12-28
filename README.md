@@ -1,6 +1,6 @@
 # x-digest
 
-Todos os dias: lê o RSS do Nitter, resume as últimas 24 h com o Claude e envia por e-mail.
+Todos os dias: lê o RSS do Nitter, resume as últimas 24 h com um LLM gratuito e envia por e-mail.
 
 ```
 x-digest/
@@ -20,7 +20,7 @@ O repositório pode ser público: chaves e e-mails ficam só nos Secrets, e o lo
 
 | Secret | Exemplo |
 |---|---|
-| `ANTHROPIC_API_KEY` | chave criada no Claude Console |
+| `LLM_API_KEY` | chave gratuita de [build.nvidia.com](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b) |
 | `SMTP_HOST` | `smtp.gmail.com` |
 | `SMTP_PORT` | `587` (STARTTLS) ou `465` (SSL) |
 | `SMTP_USER` | o seu e-mail ou o login SMTP do provedor |
@@ -42,7 +42,8 @@ o valor antigo: cole a lista completa.
 |---|---|
 | `NITTER_INSTANCES` | `nitter.netbub.com,xcopy.uk,shitter.privacy2026.st` |
 | `FEED_BATCH_SIZE` | `1` (um feed por conta); `0` junta todas num só feed |
-| `ANTHROPIC_MODEL` | `claude-haiku-4-5` |
+| `LLM_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` |
+| `LLM_BASE_URL` | `https://integrate.api.nvidia.com/v1` (qualquer API compatível com a da OpenAI) |
 
 ## 3. Primeiro teste
 No campo `mode` do **Run workflow**:
@@ -51,7 +52,7 @@ No campo `mode` do **Run workflow**:
 2. `email`: envia um e-mail de teste. Precisa só dos Secrets de SMTP e `RECIPIENT_EMAILS`.
 3. `full`: o resumo completo, como abaixo.
 1. Aba **Actions** → **Resumo diário do X** → **Run workflow**.
-2. Em `lookback_hours`, coloque `168` para garantir que haja postagens (consome créditos da API).
+2. Em `lookback_hours`, coloque `168` para garantir que haja postagens.
 3. Abra a execução e veja o log do passo `python main.py`. Confira também o spam.
 
 ## Comportamentos a conhecer
@@ -62,4 +63,6 @@ No campo `mode` do **Run workflow**:
 - Instâncias públicas podem bloquear os servidores do GitHub. O script não tenta contornar
   verificações antibot; passa para a instância seguinte.
 - Sem postagens novas, não há e-mail.
+- Se o LLM falhar, o e-mail segue só com a lista de postagens e a execução fica vermelha.
+- A API gratuita da NVIDIA é de teste: os termos dela excluem uso em produção.
 - Em repositório público, o GitHub desativa o agendamento após 60 dias sem atividade.
