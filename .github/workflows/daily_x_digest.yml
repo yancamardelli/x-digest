@@ -1,0 +1,49 @@
+name: Resumo diário do X
+
+on:
+  schedule:
+    - cron: "0 8 * * *" # 08:00 UTC
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = resumo | collect = só Nitter | email = só SMTP"
+        type: choice
+        options: [full, collect, email]
+        default: full
+      lookback_hours:
+        description: "Janela em horas (use 168 para testar)"
+        default: "24"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x-digest
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python test_main.py
+      - run: python main.py
+        env:
+          MODE: ${{ inputs.mode }}
+          X_ACCOUNTS: ${{ secrets.X_ACCOUNTS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
+          NITTER_INSTANCES: ${{ vars.NITTER_INSTANCES }}
+          FEED_BATCH_SIZE: ${{ vars.FEED_BATCH_SIZE }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          LOOKBACK_HOURS: ${{ inputs.lookback_hours }}

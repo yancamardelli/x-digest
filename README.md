@@ -1,0 +1,65 @@
+# x-digest
+
+Todos os dias: lê o RSS do Nitter, resume as últimas 24 h com o Claude e envia por e-mail.
+
+```
+x-digest/
+├── .github/workflows/daily_x_digest.yml
+├── main.py
+├── test_main.py
+├── .gitignore
+├── requirements.txt
+└── README.md
+```
+
+## 1. Publicar no GitHub
+O repositório pode ser público: chaves e e-mails ficam só nos Secrets, e o log não mostra endereços.
+
+## 2. Secrets
+**Settings → Secrets and variables → Actions → New repository secret**
+
+| Secret | Exemplo |
+|---|---|
+| `ANTHROPIC_API_KEY` | chave criada no Claude Console |
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `587` (STARTTLS) ou `465` (SSL) |
+| `SMTP_USER` | o seu e-mail ou o login SMTP do provedor |
+| `SMTP_PASSWORD` | Senha de App ou chave SMTP |
+| `RECIPIENT_EMAILS` | `a@dominio.com, b@dominio.com` |
+| `X_ACCOUNTS` | `huggingface,satyanadella,karpathy,BillGates` |
+| `SMTP_FROM` | opcional; necessário se o login não for o remetente (Brevo, Resend) |
+
+- **Gmail:** ative a verificação em duas etapas e crie uma Senha de App.
+- **Resend:** `SMTP_HOST=smtp.resend.com`, `SMTP_USER=resend`, `SMTP_FROM` num domínio verificado.
+- **Brevo:** `SMTP_HOST=smtp-relay.brevo.com`, com o login e a chave SMTP do painel.
+
+### Mudar contas ou destinatários
+Edite o Secret `X_ACCOUNTS` ou `RECIPIENT_EMAILS` (ícone de lápis) e salve. O GitHub não mostra
+o valor antigo: cole a lista completa.
+
+### Opcionais (aba **Variables**)
+| Variable | Padrão |
+|---|---|
+| `NITTER_INSTANCES` | `nitter.netbub.com,xcopy.uk,shitter.privacy2026.st` |
+| `FEED_BATCH_SIZE` | `1` (um feed por conta); `0` junta todas num só feed |
+| `ANTHROPIC_MODEL` | `claude-haiku-4-5` |
+
+## 3. Primeiro teste
+No campo `mode` do **Run workflow**:
+
+1. `collect`: lê o Nitter a partir do GitHub. Não precisa de Secrets.
+2. `email`: envia um e-mail de teste. Precisa só dos Secrets de SMTP e `RECIPIENT_EMAILS`.
+3. `full`: o resumo completo, como abaixo.
+1. Aba **Actions** → **Resumo diário do X** → **Run workflow**.
+2. Em `lookback_hours`, coloque `168` para garantir que haja postagens (consome créditos da API).
+3. Abra a execução e veja o log do passo `python main.py`. Confira também o spam.
+
+## Comportamentos a conhecer
+- O agendamento é 08:00 UTC (05:00 em Salvador). O GitHub pode atrasar execuções agendadas,
+  o que pode deixar pequenas lacunas ou repetições entre um dia e outro.
+- Retweets usam a data da postagem original: retweet de algo com mais de 24 h não entra.
+- Cada feed traz uma quantidade limitada de itens; uma conta muito ativa pode ter postagens cortadas.
+- Instâncias públicas podem bloquear os servidores do GitHub. O script não tenta contornar
+  verificações antibot; passa para a instância seguinte.
+- Sem postagens novas, não há e-mail.
+- Em repositório público, o GitHub desativa o agendamento após 60 dias sem atividade.
