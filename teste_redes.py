@@ -32,18 +32,20 @@ def visible_text(page):
     return " ".join(re.sub(r"(?s)<[^>]+>", " ", page).split())
 
 
-def get(name, url, headers):
+def get(name, url, headers, params=None):
     """Devolve a resposta, ou None depois de registrar a falha (sem URL nem cabeçalhos)."""
     try:
-        response = requests.get(url, headers={"User-Agent": AGENT, **headers}, timeout=60)
+        response = requests.get(url, headers={"User-Agent": AGENT, **headers},
+                                params=params, timeout=60)
     except requests.RequestException as error:
         print(f"FALHOU {name}: {type(error).__name__}")
         return None
     if response.status_code != 200:
         retry = response.headers.get("Retry-After", "-")
         print(f"FALHOU {name}: HTTP {response.status_code} (Retry-After: {retry})")
-        if name.startswith("@"):  # Open RSS não usa chave: a página de erro pode ir para o log
-            print("  ", response.headers.get("Server"), visible_text(response.text)[:1000])
+        if name.startswith("@"):
+            text = visible_text(response.text).replace(os.getenv("OPENRSS_TOKEN") or "\0", "***")
+            print("  ", text[:600])
     return response
 
 
@@ -72,11 +74,15 @@ def reddit():
 
 
 def instagram():
+    token = (os.getenv("OPENRSS_TOKEN") or "").strip()
+    if not token:
+        print("Falta o Secret OPENRSS_TOKEN.")
+        return False
     results = []
     for user in INSTAGRAM:
         name = f"@{user}"
         response = get(name, f"https://openrss.org/feed/www.instagram.com/{user}",
-                       {"Accept": "application/rss+xml, application/xml"})
+                       {"Accept": "application/rss+xml, application/xml"}, {"token": token})
         ok = False
         if response is not None and response.status_code == 200:
             entries = feedparser.parse(response.content).entries

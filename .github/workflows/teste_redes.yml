@@ -28,3 +28,4 @@ jobs:
       - run: python teste_redes.py ${{ matrix.rede }}
         env:
           REDLISTEN_API_KEY: ${{ matrix.rede == 'reddit' && secrets.REDLISTEN_API_KEY || '' }}
+          OPENRSS_TOKEN: ${{ matrix.rede == 'instagram' && secrets.OPENRSS_TOKEN || '' }}
