@@ -86,6 +86,10 @@ def instagram():
         ok = False
         if response is not None and response.status_code == 200:
             entries = feedparser.parse(response.content).entries
+            if not entries:
+                kind = response.headers.get("Content-Type")
+                text = visible_text(response.text).replace(token, "***")
+                print(f"   {name}: {kind}, {len(response.content)} bytes: {text[:300]}")
             dates = [datetime(*e.published_parsed[:6], tzinfo=timezone.utc).timestamp()
                      for e in entries if e.get("published_parsed")]
             ok = report(name, dates)
