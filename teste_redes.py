@@ -3,6 +3,7 @@
 O log do Actions é público: mostra só quantidades e datas, nunca a chave nem os textos.
 """
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -26,6 +27,11 @@ def report(name, dates):
     return True
 
 
+def visible_text(page):
+    page = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", page)
+    return " ".join(re.sub(r"(?s)<[^>]+>", " ", page).split())
+
+
 def get(name, url, headers):
     """Devolve a resposta, ou None depois de registrar a falha (sem URL nem cabeçalhos)."""
     try:
@@ -37,7 +43,7 @@ def get(name, url, headers):
         retry = response.headers.get("Retry-After", "-")
         print(f"FALHOU {name}: HTTP {response.status_code} (Retry-After: {retry})")
         if name.startswith("@"):  # Open RSS não usa chave: a página de erro pode ir para o log
-            print("  ", response.headers.get("Server"), " ".join(response.text.split())[:1500])
+            print("  ", response.headers.get("Server"), visible_text(response.text)[:1000])
     return response
 
 
