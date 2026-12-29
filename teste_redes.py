@@ -1,0 +1,86 @@
+"""Teste de coleta: Reddit (Redlisten) e Instagram (Open RSS). Não envia e-mail.
+
+O log do Actions é público: mostra só quantidades e datas, nunca a chave nem os textos.
+"""
+import os
+import sys
+import time
+from datetime import datetime, timezone
+
+import feedparser
+import requests
+
+SUBREDDITS = ["OpenAI", "artificial", "singularity", "LocalLLaMA", "MachineLearning"]
+INSTAGRAM = ["openai", "claudeai", "nvidia", "rowancheung", "mreflow", "harpercarrollai"]
+AGENT = "personal-feed-test/1.0"
+
+
+def report(name, dates):
+    if not dates:
+        print(f"FALHOU {name}: nenhuma postagem com data")
+        return False
+    ages = [(time.time() - d) / 3600 for d in dates]
+    counts = ", ".join(f"{h} h: {sum(a <= h for a in ages)}" for h in (24, 72, 168))
+    newest = datetime.fromtimestamp(max(dates), timezone.utc)
+    print(f"OK {name}: {len(dates)} itens; mais recente {newest:%d/%m %H:%M} UTC; {counts}")
+    return True
+
+
+def get(name, url, headers):
+    """Devolve a resposta, ou None depois de registrar a falha (sem URL nem cabeçalhos)."""
+    try:
+        response = requests.get(url, headers={"User-Agent": AGENT, **headers}, timeout=60)
+    except requests.RequestException as error:
+        print(f"FALHOU {name}: {type(error).__name__}")
+        return None
+    if response.status_code != 200:
+        retry = response.headers.get("Retry-After", "-")
+        print(f"FALHOU {name}: HTTP {response.status_code} (Retry-After: {retry})")
+    return response
+
+
+def reddit():
+    key = (os.getenv("REDLISTEN_API_KEY") or "").strip()
+    if not key:
+        print("Falta o Secret REDLISTEN_API_KEY.")
+        return False
+    results = []
+    for sub in SUBREDDITS:
+        name = f"r/{sub}"
+        response = get(name, f"https://api.redlisten.com/r/{sub}/new.json?limit=50",
+                       {"Authorization": f"Bearer {key}"})
+        ok = False
+        if response is not None and response.status_code == 200:
+            try:
+                children = response.json()["data"]["children"]
+                ok = report(name, [c["data"]["created_utc"] for c in children])
+            except (ValueError, KeyError, TypeError) as error:
+                print(f"FALHOU {name}: formato inesperado ({type(error).__name__})")
+        results.append(ok)
+        if response is not None and response.status_code in (401, 403, 429):
+            break
+        time.sleep(3)
+    return len(results) == len(SUBREDDITS) and all(results)
+
+
+def instagram():
+    results = []
+    for user in INSTAGRAM:
+        name = f"@{user}"
+        response = get(name, f"https://openrss.org/feed/www.instagram.com/{user}",
+                       {"Accept": "application/rss+xml, application/xml"})
+        ok = False
+        if response is not None and response.status_code == 200:
+            entries = feedparser.parse(response.content).entries
+            dates = [datetime(*e.published_parsed[:6], tzinfo=timezone.utc).timestamp()
+                     for e in entries if e.get("published_parsed")]
+            ok = report(name, dates)
+        results.append(ok)
+        if response is not None and response.status_code == 429:
+            break  # as regras do Open RSS pedem para parar e esperar
+        time.sleep(5)
+    return len(results) == len(INSTAGRAM) and all(results)
+
+
+if __name__ == "__main__":
+    sys.exit(0 if {"reddit": reddit, "instagram": instagram}[sys.argv[1]]() else 1)

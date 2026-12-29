@@ -1,0 +1,30 @@
+name: Teste de Reddit e Instagram
+
+on:
+  push:
+    branches: [teste-redes]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teste-redes
+
+jobs:
+  teste:
+    name: ${{ matrix.rede }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        rede: [reddit, instagram]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python teste_redes.py ${{ matrix.rede }}
+        env:
+          REDLISTEN_API_KEY: ${{ matrix.rede == 'reddit' && secrets.REDLISTEN_API_KEY || '' }}
