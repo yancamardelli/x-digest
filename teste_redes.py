@@ -36,6 +36,8 @@ def get(name, url, headers):
     if response.status_code != 200:
         retry = response.headers.get("Retry-After", "-")
         print(f"FALHOU {name}: HTTP {response.status_code} (Retry-After: {retry})")
+        if name.startswith("@"):  # Open RSS não usa chave: a página de erro pode ir para o log
+            print("  ", response.headers.get("Server"), " ".join(response.text.split())[:1500])
     return response
 
 
@@ -76,8 +78,8 @@ def instagram():
                      for e in entries if e.get("published_parsed")]
             ok = report(name, dates)
         results.append(ok)
-        if response is not None and response.status_code == 429:
-            break  # as regras do Open RSS pedem para parar e esperar
+        if response is not None and response.status_code in (403, 429, 503):
+            break  # limite, bloqueio ou serviço fora: não insistir nas outras contas
         time.sleep(5)
     return len(results) == len(INSTAGRAM) and all(results)
 
