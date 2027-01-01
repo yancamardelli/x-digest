@@ -34,6 +34,20 @@ redes.collect_instagram = lambda *_: ({name: [
     {"conta": name, "publicado_utc": "2027-01-01T12:00:00+00:00", "texto": text, "url": URL.format(n)}
     for n, text in items] for name, items in CAPTIONS.items()}, [])
 code = redes.main()
+# Estabilidade: as mesmas postagens do Reddit, mais quatro vezes, em paralelo de dois.
+from concurrent.futures import ThreadPoolExecutor
+urls = {f"p{n}": {"url": str(n), **post} for n, post in enumerate(result["pedidos"][0]["entrada"]["postagens"], 1)}
+
+
+def again(n):
+    try:
+        return [len(part) for part in redes.edit(list(urls.values()))]
+    except Exception as error:
+        return type(error).__name__
+
+
+with ThreadPoolExecutor(2) as pool:
+    print("SAIDA repetições (assuntos, destaques, fora):", list(pool.map(again, range(4))))
 data = json.dumps(result, ensure_ascii=False).encode()
 cipher = subprocess.run(
     ["openssl", "cms", "-encrypt", "-binary", "-aes256", "-outform", "DER", "teste_publica.pem"],
