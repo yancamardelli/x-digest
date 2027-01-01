@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory() as folder:
     code, sent, mails = run(web, "```json\n" + answer(
         [subject("a1", ["p1", "p99"], resumo="<script>x()</script>"), subject("a2", ["p1"])],
         [{"assunto": "a1", "por_que": "Útil."}, {"assunto": "a1", "por_que": "De novo."}, {"assunto": "a9"}],
-    ) + "\n```", INSTA)
+    ) + "}\n```", INSTA)
     assert code == 0 and sum("redlisten" in url for url in web.calls) == 2
     assert [[(p["id"], p["conta"], p.get("votos")) for p in posts] for posts in sent] == [
         [("p1", "r/OpenAI", 90), ("p2", "r/OpenAI", 50)], [("p1", "@openai", None)]]
