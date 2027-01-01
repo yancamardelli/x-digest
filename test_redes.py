@@ -41,6 +41,7 @@ def feed(*ages):
 class Web:
     def __init__(self, feeds=(b"", feed(10, 100)), reddit_status=200, insta_status=200):
         self.feeds, self.status, self.calls = list(feeds), (reddit_status, insta_status), []
+        self.waits = []
 
     def __call__(self, url, params, **_):
         self.calls.append(url)
@@ -49,9 +50,12 @@ class Web:
         return mock.Mock(status_code=self.status[1], content=self.feeds.pop(0), text="<p>limite token-i</p>")
 
 
-def answer(subjects, highlights=(), out=()):
-    off = [{"postagem": i, "motivo": why} for i, why in out]
-    return json.dumps({"assuntos": subjects, "destaques": list(highlights), "fora": off})
+def answer(subjects, highlights=()):
+    return json.dumps({"assuntos": subjects, "destaques": list(highlights)})
+
+
+def vote(**categories):
+    return json.dumps({"postagens": [{"id": i, "categoria": c} for i, c in categories.items()]}) + "}"
 
 
 def subject(name, posts, **extra):
@@ -59,21 +63,32 @@ def subject(name, posts, **extra):
             "fonte": "Fulano", "ressalva": "sem prova", "postagens": posts, **extra}
 
 
-REDDIT = answer([subject("a1", ["p1"])], [{"assunto": "a1", "por_que": "Útil."}], [("p2", "meme")])
+REDDIT = answer([subject("a1", ["p1"])], [{"assunto": "a1", "por_que": "Útil."}])
 INSTA = answer([subject("b1", ["p1"])])
 
 
-def run(web, *summaries, **extra):
+def run(web, *summaries, votes=(), **extra):
     """Devolve (código, chamadas ao LLM, {assunto do e-mail sem a data: corpo})."""
+    votes, edits, sent = list(votes), list(summaries or [REDDIT, INSTA]), []
+
+    def summarize(payload):
+        if redes.x.SYSTEM_PROMPT is redes.SCREEN:
+            return votes.pop(0) if votes else vote(p1="informacao")
+        sent.append(payload["postagens"])
+        reply = edits.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
     with mock.patch.dict(os.environ, {**CONFIG, **extra}, clear=True), \
          mock.patch.object(redes.requests, "get", side_effect=web), \
-         mock.patch.object(redes.time, "sleep"), \
-         mock.patch.object(redes.x, "summarize", side_effect=summaries or [REDDIT, INSTA]) as llm, \
+         mock.patch.object(redes.time, "sleep", side_effect=web.waits.append), \
+         mock.patch.object(redes.x, "summarize", side_effect=summarize), \
          mock.patch.object(redes.x, "send_email") as send:
         code = redes.main()
     mails = {call.args[0].rsplit(" - ", 1)[0]: call.args[1] for call in send.call_args_list}
     assert len(mails) == send.call_count
-    return code, [call.args[0]["postagens"] for call in llm.call_args_list], mails
+    return code, sent, mails
 
 
 R, I = "Resumo Diário do Reddit", "Resumo Diário do Instagram"
@@ -109,14 +124,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert code == 0 and not sent and not mails
     redes.SEEN_FILE.unlink()
 
-    # feed em atualização (503): tenta de novo uma vez
-    web = Web(insta_status=503, feeds=[b"", b""])
-    run(web)
-    assert sum("openrss" in url for url in web.calls) == 2
+    # recusa temporária (503): três leituras no máximo, com a pausa pedida pelo Open RSS
+    web = Web(insta_status=503, feeds=[b"", b"", b""])
+    with mock.patch.object(redes, "FEED_WAIT", 961):
+        run(web)
+    assert sum("openrss" in url for url in web.calls) == 3 and web.waits.count(961) == 2
+    redes.SEEN_FILE.unlink()
+
+    # a terceira leitura é só para quem falhou nas duas primeiras
+    web = Web(feeds=[feed(10), b"", feed(10), b"", feed(10)])
+    code, sent, mails = run(web, INSTAGRAM_PROFILES="openai,nvidia")
+    assert [url.rsplit("/", 1)[1] for url in web.calls if "openrss" in url] == ["openai", "nvidia"] * 2 + ["nvidia"]
+    assert "todas as 2 fontes responderam" in mails[I]
     redes.SEEN_FILE.unlink()
 
     # um perfil falha e outro responde: leitura parcial, nunca "sem novidades"
-    code, sent, mails = run(Web(feeds=[b"", b"", feed(10), b""]), INSTAGRAM_PROFILES="openai,nvidia")
+    code, sent, mails = run(Web(feeds=[b"", b"", feed(10), b"", b""]), INSTAGRAM_PROFILES="openai,nvidia")
     body = mails[I]
     assert code == 0 and "leitura parcial, 1 de 2 fontes responderam" in body and "sem novidades" not in body
     assert "Fontes sem leitura</h2><p>@nvidia." in body
@@ -140,17 +163,26 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(json.loads(redes.SEEN_FILE.read_text())) == 3
     redes.SEEN_FILE.unlink()
 
-    # resposta inválida: tenta mais uma vez; postagem fora por relevância não volta no fim
-    code, sent, mails = run(Web(), '{"assuntos": [1]}', REDDIT, INSTA)
-    assert code == 0 and len(sent) == 3
+    # resposta inválida: tenta mais uma vez; 2 de 3 votos descartam e a postagem não vai à edição
+    off, keep = vote(p1="informacao", p2="meme", p9="meme"), vote(p1="desabafo", p2="informacao")
+    code, sent, mails = run(Web(), '{"assuntos": [1]}', REDDIT, INSTA, votes=[off, keep, off])
+    assert code == 0 and [[p["id"] for p in posts] for posts in sent] == [["p1"], ["p1"], ["p1"]]
     assert "comments/4/" not in mails[R] and "1 fora por relevância" in mails[R]
-
     redes.SEEN_FILE.unlink()
 
-    # descarte sem motivo previsto volta no fim; "anúncio" em comunidade vira alegação com ressalva
-    code, sent, mails = run(Web(), answer(
-        [subject("a1", ["p1"], tipo="anuncio", ressalva="")], out=[("p2", "pouco relevante")]), INSTA)
-    assert "comments/4/" in mails[R] and "0 fora por relevância" in mails[R]
+    # um só voto, motivo desconhecido ou triagem inválida não descartam nada
+    code, sent, mails = run(Web(), votes=[off, "sem json", vote(p2="pouco relevante")])
+    assert code == 0 and "comments/4/" in mails[R] and "0 fora por relevância" in mails[R]
+    redes.SEEN_FILE.unlink()
+
+    # tudo descartado: o e-mail diz isso, sem pedir a edição
+    gone = vote(p1="meme", p2="meme")
+    code, sent, mails = run(Web(), INSTA, votes=[gone] * 3)
+    assert code == 0 and len(sent) == 1 and "Nenhuma postagem dentro dos temas" in mails[R]
+    redes.SEEN_FILE.unlink()
+
+    # "anúncio" em comunidade vira alegação com ressalva
+    code, sent, mails = run(Web(), answer([subject("a1", ["p1"], tipo="anuncio", ressalva="")]), INSTA)
     assert "Fonte: Fulano. Ressalva: sem confirmação independente." in mails[R] and "Alegação: Título a1" in mails[R]
 
     # collect: sem LLM nem e-mail
