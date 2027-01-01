@@ -49,7 +49,7 @@ o valor antigo: cole a lista completa.
 No campo `mode` do **Run workflow**:
 
 1. `collect`: lê o Nitter a partir do GitHub. Não precisa de Secrets.
-2. `email`: envia um e-mail de teste. Precisa só dos Secrets de SMTP e `X_RECIPIENT_EMAILS`.
+2. `email`: envia um e-mail de teste. Precisa só dos Secrets de SMTP.
 3. `full`: o resumo completo, como abaixo.
 1. Aba **Actions** → **Resumo diário do X** → **Run workflow**.
 2. Em `lookback_hours`, coloque `168` para garantir que haja postagens.
