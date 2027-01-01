@@ -8,6 +8,8 @@ import requests
 
 import main
 
+main.time.sleep = lambda _: None
+
 now = datetime.now(timezone.utc)
 
 
@@ -77,8 +79,49 @@ with mock.patch("smtplib.SMTP") as s:
     assert list(llm.call_args.args[0]) == ["huggingface"]
 
 # sem postagens na janela: não chama o LLM nem envia e-mail
-code, llm, send = run(fallback, LOOKBACK_HOURS="1")
+code, llm, send = run(lambda url, **_: response(RSS), LOOKBACK_HOURS="1")
 assert code == 0 and not llm.called and not send.called
+
+# junta as instâncias: cada uma traz uma postagem que a outra omitiu, sem repetir a comum
+def partial(url, **_):
+    extra = item("Só na A", "huggingface", 10, 4) if "a.invalid" in url else item("Só na B", "HuggingFace", 11, 5)
+    common = item("Comum", "huggingface" if "a.invalid" in url else "HuggingFace", 12, 1)
+    return response(('<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>'
+                     + extra + common + "</channel></rss>").encode())
+
+
+code, llm, send = run(partial, NITTER_INSTANCES="a.invalid,b.invalid")
+found = [p["url"].split("/")[-1] for posts in llm.call_args.args[0].values() for p in posts]
+assert code == 0 and sorted(found) == ["10", "11", "12"]
+assert len(llm.call_args.args[0]) == 1
+
+# bloqueio passageiro: a segunda tentativa na mesma instância funciona
+calls = []
+
+
+def flaky(url, **_):
+    calls.append(url)
+    if len(calls) == 1:
+        raise requests.HTTPError("403")
+    return response(RSS)
+
+
+code, llm, send = run(flaky, NITTER_INSTANCES="nitter.netbub.com")
+assert code == 0 and llm.called and len(calls) == 2
+
+# principal bloqueada e reserva sem nada novo: avisa em vez de parecer um dia sem postagens
+code, llm, send = run(fallback, LOOKBACK_HOURS="1")
+assert code == 1 and not llm.called
+assert "incompleta" in send.call_args.args[0]["Subject"]
+
+# principal bloqueada, mas a reserva trouxe postagens: envia com aviso
+code, llm, send = run(fallback)
+body = send.call_args.args[0].get_payload()[0].get_payload(decode=True).decode()
+assert code == 0 and "Podem faltar postagens de: @huggingface" in body
+
+# primeira tentativa do dia com problema: sem e-mail, termina com erro para haver a segunda
+code, llm, send = run(fallback, FINAL_ATTEMPT="0")
+assert code == 1 and not llm.called and not send.called
 
 # todas as instâncias falham: envia alerta
 code, llm, send = run(down)
@@ -86,7 +129,7 @@ assert code == 1 and not llm.called
 assert send.call_args.args[0]["Subject"].startswith("ALERTA")
 
 # modo collect: sem segredos, sem LLM, sem e-mail
-code, llm, send = run(fallback, MODE="collect", LLM_API_KEY="", SMTP_PASSWORD="")
+code, llm, send = run(lambda url, **_: response(RSS), MODE="collect", LLM_API_KEY="", SMTP_PASSWORD="")
 assert code == 0 and not llm.called and not send.called
 
 # modo email: envia sem ler feeds nem chamar o LLM

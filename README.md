@@ -40,7 +40,7 @@ o valor antigo: cole a lista completa.
 ### Opcionais (aba **Variables**)
 | Variable | Padrão |
 |---|---|
-| `NITTER_INSTANCES` | `nitter.netbub.com,xcopy.uk,shitter.privacy2026.st` |
+| `NITTER_INSTANCES` | `nitter.netbub.com,xcopy.uk` (a primeira é a principal) |
 | `FEED_BATCH_SIZE` | `1` (um feed por conta); `0` junta todas num só feed |
 | `LLM_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `LLM_BASE_URL` | `https://integrate.api.nvidia.com/v1` (qualquer API compatível com a da OpenAI) |
@@ -56,12 +56,15 @@ No campo `mode` do **Run workflow**:
 3. Abra a execução e veja o log do passo `python main.py`. Confira também o spam.
 
 ## Comportamentos a conhecer
-- O agendamento é 08:00 UTC (05:00 em Salvador). O GitHub pode atrasar execuções agendadas,
-  o que pode deixar pequenas lacunas ou repetições entre um dia e outro.
+- O agendamento é 08:00 UTC (05:00 em Salvador), mas o GitHub pode atrasá-lo em várias horas.
+  A janela começa na última execução agendada que deu certo, para não deixar lacunas.
 - Retweets usam a data da postagem original: retweet de algo com mais de 24 h não entra.
 - Cada feed traz uma quantidade limitada de itens; uma conta muito ativa pode ter postagens cortadas.
 - Instâncias públicas podem bloquear os servidores do GitHub. O script não tenta contornar
-  verificações antibot; passa para a instância seguinte.
+  verificações antibot; segue com a reserva e faz uma única nova tentativa cerca de uma hora depois.
+- Se a principal não responder, o e-mail avisa que podem faltar postagens.
+- Todas as instâncias são lidas e as postagens são juntadas sem repetição. Uma instância pode
+  responder com um feed desatualizado: o log mostra a postagem mais recente de cada uma.
 - Sem postagens novas, não há e-mail.
 - Se o LLM falhar, o e-mail segue só com a lista de postagens e a execução fica vermelha.
 - A API gratuita da NVIDIA é de teste: os termos dela excluem uso em produção.

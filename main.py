@@ -17,10 +17,11 @@ import nh3
 import requests
 
 DEFAULT_ACCOUNTS = "huggingface,satyanadella,karpathy,BillGates"
-DEFAULT_INSTANCES = "nitter.netbub.com,xcopy.uk,shitter.privacy2026.st"
+DEFAULT_INSTANCES = "nitter.netbub.com,xcopy.uk"
 # Qualquer API compatível com a da OpenAI serve: troque LLM_BASE_URL, LLM_MODEL e LLM_API_KEY.
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+RETRY_WAITS = (30,)  # segundos entre as tentativas na instância principal
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/140.0 Safari/537.36"
@@ -50,6 +51,11 @@ def x_url(link):
     return "https://x.com" + urlparse(link).path
 
 
+def status_id(link):
+    """O número da postagem é igual em todas as instâncias; o resto do link pode variar."""
+    return link.split("/status/")[1].split("#")[0].split("?")[0].strip("/")
+
+
 def parse_feed(content):
     feed = feedparser.parse(content)
     # Página de erro, captcha ou aviso de bloqueio não tem links de status.
@@ -59,23 +65,55 @@ def parse_feed(content):
     return entries
 
 
-def fetch_feed(accounts, instances):
-    """Tenta cada instância. A que funcionar passa para o início da lista."""
-    path = ",".join(accounts)
-    for instance in list(instances):
-        url = f"https://{instance}/{path}/rss"
+def refusal(response):
+    """O que a instância disse ao recusar: ajuda a separar limite de acessos de bloqueio."""
+    headers = {k: response.headers[k] for k in ("Server", "Retry-After", "CF-Mitigated")
+               if k in response.headers}
+    return f"{headers} {plain_text(re.sub(r'(?s)<(style|script).*?</[^>]+>', ' ', response.text))[:300]!r}"
+
+
+def read_feed(url, waits):
+    """Lê um feed e, se falhar, tenta de novo após cada espera."""
+    for wait in (*waits, None):
         try:
             response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
             response.raise_for_status()
-            entries = parse_feed(response.content)
+            return parse_feed(response.content)
         except (requests.RequestException, ValueError) as error:
             log.warning("Falhou %s: %s", url, error)
-            continue
-        instances.remove(instance)
-        instances.insert(0, instance)
-        log.info("OK %s (%d itens)", url, len(entries))
-        return entries
+            if getattr(error, "response", None) is not None:
+                log.warning("Motivo: %s", " ".join(refusal(error.response).split()))
+        if wait is not None:
+            time.sleep(wait)
     return None
+
+
+def fetch_feeds(accounts, instances, since, down):
+    """Lê todas as instâncias e junta as postagens: cada uma pode omitir postagens diferentes.
+
+    Devolve {(conta, número): postagem}, ou None se nenhuma respondeu.
+    A primeira da lista é a principal e a única em que vale a pena insistir. `down` guarda as
+    que estão fora do ar, para não repetir a espera em cada conta.
+    """
+    path = ",".join(accounts)
+    merged = None
+    for instance in instances:
+        url = f"https://{instance}/{path}/rss"
+        entries = read_feed(url, RETRY_WAITS if instance == instances[0] and instance not in down else ())
+        if entries is None:
+            down.add(instance)
+            continue
+        down.discard(instance)
+        merged = {} if merged is None else merged
+        posts = filter(None, (to_post(e, since) for e in entries))
+        recent = {(p["conta"].lower(), status_id(p["url"])): p for p in posts}
+        new = len(recent.keys() - merged.keys())
+        merged = {**recent, **merged}
+        dates = [e["published_parsed"] for e in entries if e.get("published_parsed")]
+        newest = time.strftime("%d/%m %H:%M", max(dates)) if dates else "sem data"
+        log.info("OK %s (%d itens, mais recente %s UTC, %d na janela, %d novas)",
+                 url, len(entries), newest, len(recent), new)
+    return merged
 
 
 def plain_text(markup):
@@ -106,25 +144,25 @@ def to_post(entry, since):
 
 
 def collect(accounts, instances, since, batch_size):
-    """Devolve (postagens agrupadas por conta, contas que falharam)."""
+    """Devolve (postagens por conta, contas sem nenhum feed, contas sem a instância principal)."""
     size = batch_size if batch_size > 0 else len(accounts)
-    posts, failed = {}, []
+    posts, failed, partial, down = {}, [], [], set()
     for start in range(0, len(accounts), size):
         if start:
             time.sleep(2)  # gentileza com instâncias públicas
         batch = accounts[start:start + size]
-        entries = fetch_feed(batch, instances)
-        if entries is None:
+        found = fetch_feeds(batch, instances, since, down)
+        if found is None:
             failed += batch
             continue
-        for entry in entries:
-            post = to_post(entry, since)
-            if post:
-                posts.setdefault((post["conta"], post["url"]), post)
-    grouped = {}
-    for post in sorted(posts.values(), key=lambda p: (p["conta"].lower(), p["publicado_utc"])):
-        grouped.setdefault(post["conta"], []).append(post)
-    return grouped, failed
+        if instances[0] in down:
+            partial += batch
+        posts.update(found)
+    grouped, names = {}, {}
+    for (account, _), post in sorted(posts.items(), key=lambda i: (i[0][0], i[1]["publicado_utc"])):
+        # As instâncias podem diferir nas maiúsculas do nome da conta.
+        grouped.setdefault(names.setdefault(account, post["conta"]), []).append(post)
+    return grouped, failed, partial
 
 
 def summarize(grouped):
@@ -170,7 +208,13 @@ def summarize(grouped):
     return text
 
 
-def build_html(summary, grouped, failed, instances):
+def partial_notice(partial):
+    names = ", ".join("@" + html.escape(a) for a in partial)
+    return ("<p><strong>Aviso:</strong> a fonte principal não respondeu e a reserva pode estar "
+            f"desatualizada. Podem faltar postagens de: {names}.</p>")
+
+
+def build_html(summary, grouped, failed, partial, instances):
     """Sanitiza o HTML do modelo e garante que nenhuma postagem ficou sem link."""
     body = re.sub(r"^\s*```(?:html)?|```\s*$", "", summary.strip())
     for host in instances:
@@ -187,6 +231,8 @@ def build_html(summary, grouped, failed, instances):
     if failed:
         names = ", ".join("@" + html.escape(a) for a in failed)
         body += f"<p><strong>Aviso:</strong> não foi possível ler: {names}.</p>"
+    if partial:
+        body += partial_notice(partial)
     return (
         '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
         '<body style="font-family:Arial,sans-serif;line-height:1.5;color:#222">'
@@ -241,15 +287,22 @@ def main():
         send_email(f"Teste do x-digest - {today}", "<p>O envio por SMTP está funcionando.</p>")
         return 0
 
-    grouped, failed = collect(
+    grouped, failed, partial = collect(
         accounts, instances, now - timedelta(hours=hours), int(env("FEED_BATCH_SIZE", "1"))
     )
 
     if mode == "collect":
         for account, posts in grouped.items():
             log.info("@%s: %d postagem(ns)", account, len(posts))
-        log.info("Total: %d | contas com falha: %s", sum(map(len, grouped.values())), failed or "nenhuma")
-        return 1 if failed else 0
+        log.info("Total: %d | contas com falha: %s | sem a instância principal: %s",
+                 sum(map(len, grouped.values())), failed or "nenhuma", partial or "nenhuma")
+        return 1 if failed or partial else 0
+
+    # Na primeira tentativa do dia, um problema não gera e-mail: haverá outra mais tarde.
+    final = env("FINAL_ATTEMPT", "1") != "0"
+    if (failed or partial) and not final:
+        log.warning("Coleta incompleta. Nenhum e-mail enviado; nova tentativa mais tarde.")
+        return 1
 
     if len(failed) == len(accounts):
         send_email(
@@ -257,6 +310,11 @@ def main():
             "<p>Nenhuma instância do Nitter configurada respondeu com um feed válido: "
             f"{html.escape(', '.join(instances))}.</p><p>Atualize NITTER_INSTANCES.</p>",
         )
+        return 1
+
+    if not grouped and partial:
+        # Sem isto, uma reserva desatualizada parece um dia sem postagens.
+        send_email(f"ALERTA: coleta do X incompleta - {today}", partial_notice(partial))
         return 1
 
     if not grouped:
@@ -270,8 +328,10 @@ def main():
     except (requests.RequestException, ValueError, KeyError, IndexError) as error:
         # API gratuita pode falhar: envia a lista sem resumo e deixa a execução vermelha.
         log.error("Sem resumo: %s", error)
+        if not final:
+            return 1
         summary, code = "<p><strong>O resumo por IA falhou hoje.</strong></p>", 1
-    send_email(f"Resumo Diário do X - {today}", build_html(summary, grouped, failed, instances))
+    send_email(f"Resumo Diário do X - {today}", build_html(summary, grouped, failed, partial, instances))
     return code
 
 
