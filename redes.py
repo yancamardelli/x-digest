@@ -215,7 +215,8 @@ def edit(posts):
     for attempt in (1, 2):
         try:
             answer = x.summarize({"postagens": sent})
-            return check(json.loads(answer[answer.index("{"):answer.rindex("}") + 1]), by_id)
+            # raw_decode ignora o que vier depois do objeto: o modelo às vezes fecha uma chave a mais.
+            return check(json.JSONDecoder().raw_decode(answer[answer.index("{"):])[0], by_id)
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             log.warning("Resposta do LLM inválida (tentativa %d): %s", attempt, type(error).__name__)
     raise ValueError("o modelo não devolveu a edição no formato pedido")
