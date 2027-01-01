@@ -34,8 +34,23 @@ def again(posts):
 
 
 redes.get, redes.edit = logged_get, logged_edit
+# Uma leitura só: os feeds foram lidos há pouco e a segunda leitura já foi validada.
+redes.collect_instagram = lambda names, token, now: (
+    {f"@{n}": p for n in names if time.sleep(3) is None
+     and (p := redes.read_profile(n, token, now - redes.INSTAGRAM_HOURS * 3600)) is not None}, [])
+ask = redes.ask
+
+
+def logged_ask(prompt, posts):
+    reply = ask(prompt, posts)
+    if prompt is redes.SCREEN:
+        result.setdefault("votos", []).append({i["id"]: i["categoria"] for i in reply["postagens"]})
+    return reply
+
+
+redes.ask = logged_ask
 code = redes.main()
-for posts in result["postagens"][1:2]:  # Instagram, mais três vezes
+for posts in result["postagens"]:  # as duas redes, mais três vezes
     result["repeticoes"] += [again(posts) for _ in range(3)]
 print("SAIDA", code, [[len(x) for x in r] if not isinstance(r, str) else r for r in result["repeticoes"]])
 cipher = subprocess.run(
