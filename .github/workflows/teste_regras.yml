@@ -1,0 +1,32 @@
+name: Teste das regras editoriais
+
+on:
+  push:
+    branches: [teste-regras]
+
+permissions:
+  contents: read
+
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python test_redes.py
+      - run: python teste_editorial.py
+        env:
+          REDLISTEN_API_KEY: ${{ secrets.REDLISTEN_API_KEY }}
+          OPENRSS_TOKEN: ${{ secrets.OPENRSS_TOKEN }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          # Sem segredos de SMTP: este teste não tem como enviar e-mail.
+          SMTP_HOST: smtp.invalid
+          SMTP_USER: teste
+          SMTP_PASSWORD: teste
+          RECIPIENT_EMAILS: teste@example.invalid
