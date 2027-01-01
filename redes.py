@@ -60,7 +60,7 @@ def get(name, url, params, headers):
         page = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", response.text)
         text = " ".join(x.plain_text(page).split()).replace(params["token"], "***")
         log.warning("Open RSS: %s", text[:400])
-    if response.status_code in (401, 403, 429, 503):
+    if response.status_code in (401, 403, 429):
         raise Unavailable(name)
     return None
 
@@ -142,12 +142,15 @@ def collect_reddit(names, key, now):
 
 
 def collect_instagram(names, token, now):
-    """Lê cada feed duas vezes: a primeira leitura faz o Open RSS buscar o que há de novo."""
+    """Lê cada feed duas vezes: a primeira leitura faz o Open RSS buscar o que há de novo.
+
+    Um feed em atualização responde 503 e pede para tentar de novo em alguns minutos.
+    """
     found = {}
     try:
         for attempt in range(2):
             if attempt:
-                time.sleep(60)
+                time.sleep(180)
             for name in names:
                 posts = read_profile(name, token, now - INSTAGRAM_HOURS * 3600)
                 if posts is not None:

@@ -80,15 +80,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert code == 0 and not llm.called and not send.called
     redes.SEEN_FILE.unlink()
 
+    # feed em atualização (503): tenta de novo uma vez
+    web = Web(insta_status=503, feeds=[b"", b""])
+    code, llm, send = run(web)
+    assert sum("openrss" in url for url in web.calls) == 2
+    redes.SEEN_FILE.unlink()
+
     # uma rede fora: o resumo sai com aviso; para no primeiro bloqueio
-    web = Web(insta_status=503)
+    web = Web(insta_status=403)
     code, llm, send = run(web)
     assert code == 0 and "não foi possível ler: @openai" in send.call_args.args[1]
     assert sum("openrss" in url for url in web.calls) == 1
     redes.SEEN_FILE.unlink()
 
     # tudo fora: alerta
-    code, llm, send = run(Web(reddit_status=401, insta_status=503))
+    code, llm, send = run(Web(reddit_status=401, insta_status=403))
     assert code == 1 and not llm.called and send.call_args.args[0].startswith("ALERTA")
 
     # LLM fora: envia a lista e termina com erro
