@@ -114,6 +114,9 @@ def get(name, url, params, headers):
         page = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", response.text)
         text = " ".join(x.plain_text(page).split()).replace(params["token"], "***")
         log.warning("Open RSS: %s", text[:400])
+        if "verified feed reader" in text:
+            # Recusa a rede de onde veio o pedido (visto só na us-west-2 do GitHub), não o feed.
+            raise Unavailable(name)
     if response.status_code in (401, 403, 429):
         raise Unavailable(name)
     return None
@@ -199,7 +202,7 @@ def collect_instagram(names, token, now):
     """Lê cada feed duas vezes: a primeira leitura faz o Open RSS buscar o que há de novo.
 
     Só quem falhou nas duas ganha uma terceira. O Open RSS pede de 15 a 20 minutos entre
-    leituras do mesmo feed e restringe por um tempo quem insiste antes disso (503).
+    leituras do mesmo feed.
     """
     found = {}
     try:
@@ -399,7 +402,9 @@ def publish(name, today, hours, sources, read, grouped):
     if not read:
         x.send_email(
             f"ALERTA: {name} indisponível - {today}",
-            f"<p>Nenhuma fonte do {name} trouxe dados. Confira a chave do serviço de leitura.</p>",
+            f"<p>Nenhuma fonte do {name} trouxe dados hoje: o serviço de leitura falhou ou recusou o pedido. "
+            f"Isso não significa que não houve postagens. A próxima leitura busca as últimas {hours} h.</p>"
+            "<p>Se o alerta se repetir por dois dias, confira a chave do serviço.</p>",
         )
         return [], 1
     posts = [post for found in grouped.values() for post in found]

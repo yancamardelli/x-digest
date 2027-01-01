@@ -41,13 +41,14 @@ def feed(*ages):
 class Web:
     def __init__(self, feeds=(b"", feed(10, 100)), reddit_status=200, insta_status=200):
         self.feeds, self.status, self.calls = list(feeds), (reddit_status, insta_status), []
+        self.page = "<p>limite token-i</p>"
         self.waits = []
 
     def __call__(self, url, params, **_):
         self.calls.append(url)
         if "redlisten" in url:
             return mock.Mock(status_code=self.status[0], json=lambda: {"data": PAGES[params.get("after")]})
-        return mock.Mock(status_code=self.status[1], content=self.feeds.pop(0), text="<p>limite token-i</p>")
+        return mock.Mock(status_code=self.status[1], content=self.feeds.pop(0), text=self.page)
 
 
 def answer(subjects, highlights=()):
@@ -131,6 +132,16 @@ with tempfile.TemporaryDirectory() as folder:
     with mock.patch.object(redes, "FEED_WAIT", 961):
         run(web)
     assert sum("openrss" in url for url in web.calls) == 3 and web.waits.count(961) == 2
+    redes.SEEN_FILE.unlink()
+
+    # recusa da rede inteira (503 com "verified feed reader"): não insiste, e o dia seguinte recupera tudo
+    web = Web(insta_status=503, feeds=[b""])
+    web.page = "<p>logging in or using a verified feed reader can fix it</p>"
+    code, sent, mails = run(web, REDDIT)
+    assert code == 1 and sum("openrss" in url for url in web.calls) == 1
+    assert "últimas 72 h" in mails["ALERTA: Instagram indisponível"]
+    code, sent, mails = run(Web(feeds=[feed(30)] * 2), answer([subject("a1", ["p1"])]), INSTA)
+    assert "instagram.com/p/0" in mails[I]
     redes.SEEN_FILE.unlink()
 
     # a terceira leitura é só para quem falhou nas duas primeiras
