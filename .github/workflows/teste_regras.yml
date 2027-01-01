@@ -10,7 +10,11 @@ permissions:
 jobs:
   teste:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [reddit, instagram]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -18,11 +22,10 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python test_redes.py
-      - run: python teste_editorial.py
+      - run: python teste_editorial.py ${{ matrix.parte }}
         env:
-          INSTAGRAM_PROFILES: empresa_ia,laboratorio_ia,criadora_ia
           REDLISTEN_API_KEY: ${{ secrets.REDLISTEN_API_KEY }}
-          OPENRSS_TOKEN: nao-usado
+          OPENRSS_TOKEN: ${{ secrets.OPENRSS_TOKEN }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
