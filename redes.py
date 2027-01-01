@@ -29,6 +29,7 @@ TYPES = {
     "anuncio": "anúncio do próprio perfil", "alegacao": "alegação", "relato": "relato de usuário",
     "opiniao": "opinião", "previsao": "previsão",
 }
+OFF_TOPIC = {"meme", "desabafo", "relato pessoal", "fora do tema"}
 PROMPT = """Você edita uma newsletter diária, em português do Brasil, sobre IA, automação, agentes,
 ferramentas e pesquisas com aplicação prática. Cada edição cobre uma só rede social. Você recebe
 postagens dessa rede, cada uma com um "id". O programa monta o e-mail, os links e os números: você só devolve os textos.
@@ -37,7 +38,7 @@ Responda somente com um objeto JSON, sem markdown, neste formato:
 {"assuntos": [{"id": "a1", "tema": "", "titulo": "", "resumo": "", "tipo": "", "fonte": "",
 "ressalva": "", "postagens": ["p1"]}],
 "destaques": [{"assunto": "a1", "por_que": ""}],
-"fora": ["p2"]}
+"fora": [{"postagem": "p2", "motivo": "meme"}]}
 
 Regras:
 1. Duplicatas: postagens sobre a mesma notícia, mesmo de comunidades ou perfis diferentes, formam um
@@ -45,16 +46,22 @@ Regras:
    Várias postagens sobre o mesmo assunto não são confirmações independentes: não diga que são.
 2. Certeza: você só viu as postagens, então nada aqui é fato verificado. Atribua cada informação a
    quem a publicou ("segundo uma postagem em r/nome", "o perfil @nome anuncia"), inclusive no título.
-   "tipo" é um destes: anuncio, alegacao, relato, opiniao, previsao.
+   "tipo" é um destes: anuncio, alegacao, relato, opiniao, previsao. Use "anuncio" só quando o
+   perfil da própria empresa ou pessoa publica a novidade; se outra pessoa conta que alguém lançou
+   algo, é "alegacao".
    "fonte" diz quem afirma, prevê ou opina, por exemplo "Fulano, citado em r/nome".
    "ressalva" diz em poucas palavras o que falta para confiar na informação. Nunca a deixe vazia
    quando o tipo não for "anuncio".
-3. Relevância: coloque em "fora" memes, desabafos e relatos pessoais sem relação clara com os temas
-   da newsletter. Na dúvida, mantenha a postagem em "assuntos".
+3. Relevância: "fora" é só para memes, desabafos, relatos pessoais e postagens sem relação com
+   tecnologia. "motivo" é um destes: meme, desabafo, relato pessoal, fora do tema. Não use "fora" para
+   encurtar a edição: ferramentas, modelos, pesquisas, tutoriais, robótica, direção autônoma, debates
+   técnicos e notícias sobre empresas de IA ficam sempre em "assuntos", mesmo com pouco texto.
 4. Destaques: de 3 a 5 assuntos, do mais ao menos relevante, sem repetir assunto. Se houver menos
    assuntos relevantes, use menos. "por_que" é uma frase sobre a utilidade prática para o leitor,
-   sem apresentar a alegação como confirmada.
-5. "tema" é curto e igual para assuntos parecidos. "resumo" tem de 1 a 3 frases.
+   sem apresentar a alegação como confirmada: escreva "se confirmado" ou "pode" quando couber.
+5. "tema" agrupa assuntos. Use somente um destes: Agentes e automação; Ferramentas e modelos;
+   Pesquisa; Empresas e regulação; Segurança e privacidade; Outros. "titulo" tem até 15 palavras.
+   "resumo" tem de 1 a 3 frases.
 6. Revisão: confira se todo id recebido está em "assuntos" ou em "fora", se todo texto está em
    português e se não há nada que não esteja nas postagens.
 
@@ -227,7 +234,9 @@ def check(answer, by_id):
         subject = subjects.get(item["assunto"])
         if subject and all(subject is not other for other, _ in highlights):
             highlights.append((subject, str(item.get("por_que") or "")))
-    out = [left.pop(i) for i in answer.get("fora") or [] if i in left]
+    # Sem um motivo previsto, a postagem não é descartada: vai para o fim do e-mail.
+    out = [left.pop(i["postagem"]) for i in answer.get("fora") or []
+           if i["postagem"] in left and i.get("motivo") in OFF_TOPIC]
     if not subjects and not out:
         raise ValueError("resposta sem nenhuma postagem reconhecida")
     return list(subjects.values()), highlights[:5], out
@@ -236,6 +245,8 @@ def check(answer, by_id):
 def certainty(subject):
     """A mesma frase vai no destaque e no corpo: a ressalva não se perde no caminho."""
     kind = TYPES.get(subject["tipo"], TYPES["alegacao"])
+    if kind == TYPES["anuncio"] and any(p["conta"].startswith("r/") for p in subject["postagens"]):
+        kind = TYPES["alegacao"]  # numa comunidade não há como saber se quem postou é o autor
     source = subject["fonte"] or ", ".join(dict.fromkeys(p["conta"] for p in subject["postagens"]))
     caveat = subject["ressalva"] or ("" if kind == TYPES["anuncio"] else "sem confirmação independente")
     return f"{kind[0].upper()}{kind[1:]}. Fonte: {source}." + (f" Ressalva: {caveat.rstrip('.')}." if caveat else "")
