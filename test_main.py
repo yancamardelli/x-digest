@@ -8,6 +8,8 @@ import requests
 
 import main
 
+main.time.sleep = lambda _: None
+
 now = datetime.now(timezone.utc)
 
 
@@ -92,6 +94,20 @@ code, llm, send = run(partial, NITTER_INSTANCES="a.invalid,b.invalid")
 found = [p["url"].split("/")[-1] for posts in llm.call_args.args[0].values() for p in posts]
 assert code == 0 and sorted(found) == ["10", "11", "12"]
 assert len(llm.call_args.args[0]) == 1
+
+# bloqueio passageiro: a segunda tentativa na mesma instância funciona
+calls = []
+
+
+def flaky(url, **_):
+    calls.append(url)
+    if len(calls) == 1:
+        raise requests.HTTPError("403")
+    return response(RSS)
+
+
+code, llm, send = run(flaky, NITTER_INSTANCES="nitter.netbub.com")
+assert code == 0 and llm.called and len(calls) == 2
 
 # todas as instâncias falham: envia alerta
 code, llm, send = run(down)

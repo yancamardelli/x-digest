@@ -17,10 +17,11 @@ import nh3
 import requests
 
 DEFAULT_ACCOUNTS = "huggingface,satyanadella,karpathy,BillGates"
-DEFAULT_INSTANCES = "nitter.netbub.com,xcopy.uk,shitter.privacy2026.st"
+DEFAULT_INSTANCES = "nitter.netbub.com,nitter.ip6arpa.uk,xcopy.uk"
 # Qualquer API compatível com a da OpenAI serve: troque LLM_BASE_URL, LLM_MODEL e LLM_API_KEY.
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+RETRY_WAITS = (15, 45)  # segundos entre as tentativas na mesma instância
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/140.0 Safari/537.36"
@@ -64,22 +65,35 @@ def parse_feed(content):
     return entries
 
 
-def fetch_feeds(accounts, instances, since):
+def read_feed(url, waits):
+    """Lê um feed. Bloqueios do Nitter costumam ser passageiros: espera e tenta de novo."""
+    for wait in (*waits, None):
+        try:
+            response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
+            response.raise_for_status()
+            return parse_feed(response.content)
+        except (requests.RequestException, ValueError) as error:
+            log.warning("Falhou %s: %s", url, error)
+        if wait is not None:
+            time.sleep(wait)
+    return None
+
+
+def fetch_feeds(accounts, instances, since, down):
     """Lê todas as instâncias e junta as postagens: cada uma pode omitir postagens diferentes.
 
     Devolve {(conta, número): postagem}, ou None se nenhuma respondeu.
+    `down` guarda as instâncias fora do ar, para não repetir a espera em cada conta.
     """
     path = ",".join(accounts)
     merged = None
     for instance in instances:
         url = f"https://{instance}/{path}/rss"
-        try:
-            response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
-            response.raise_for_status()
-            entries = parse_feed(response.content)
-        except (requests.RequestException, ValueError) as error:
-            log.warning("Falhou %s: %s", url, error)
+        entries = read_feed(url, () if instance in down else RETRY_WAITS)
+        if entries is None:
+            down.add(instance)
             continue
+        down.discard(instance)
         merged = {} if merged is None else merged
         posts = filter(None, (to_post(e, since) for e in entries))
         recent = {(p["conta"].lower(), status_id(p["url"])): p for p in posts}
@@ -122,12 +136,12 @@ def to_post(entry, since):
 def collect(accounts, instances, since, batch_size):
     """Devolve (postagens agrupadas por conta, contas que falharam)."""
     size = batch_size if batch_size > 0 else len(accounts)
-    posts, failed = {}, []
+    posts, failed, down = {}, [], set()
     for start in range(0, len(accounts), size):
         if start:
             time.sleep(2)  # gentileza com instâncias públicas
         batch = accounts[start:start + size]
-        found = fetch_feeds(batch, instances, since)
+        found = fetch_feeds(batch, instances, since, down)
         if found is None:
             failed += batch
             continue

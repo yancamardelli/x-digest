@@ -40,7 +40,7 @@ o valor antigo: cole a lista completa.
 ### Opcionais (aba **Variables**)
 | Variable | Padrão |
 |---|---|
-| `NITTER_INSTANCES` | `nitter.netbub.com,xcopy.uk,shitter.privacy2026.st` |
+| `NITTER_INSTANCES` | `nitter.netbub.com,nitter.ip6arpa.uk,xcopy.uk` |
 | `FEED_BATCH_SIZE` | `1` (um feed por conta); `0` junta todas num só feed |
 | `LLM_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `LLM_BASE_URL` | `https://integrate.api.nvidia.com/v1` (qualquer API compatível com a da OpenAI) |
@@ -61,7 +61,9 @@ No campo `mode` do **Run workflow**:
 - Retweets usam a data da postagem original: retweet de algo com mais de 24 h não entra.
 - Cada feed traz uma quantidade limitada de itens; uma conta muito ativa pode ter postagens cortadas.
 - Instâncias públicas podem bloquear os servidores do GitHub. O script não tenta contornar
-  verificações antibot; passa para a instância seguinte.
+  verificações antibot; tenta de novo após uma espera e segue com as outras.
+- Todas as instâncias são lidas e as postagens são juntadas sem repetição. Uma instância pode
+  responder com um feed desatualizado: o log mostra a postagem mais recente de cada uma.
 - Sem postagens novas, não há e-mail.
 - Se o LLM falhar, o e-mail segue só com a lista de postagens e a execução fica vermelha.
 - A API gratuita da NVIDIA é de teste: os termos dela excluem uso em produção.
