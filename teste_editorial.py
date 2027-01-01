@@ -20,6 +20,19 @@ def record(payload):
 
 
 redes.x.summarize = record
+# O Open RSS recusou a leitura: o Instagram usa legendas fictícias, só para testar a IA.
+URL = "https://www.instagram.com/p/ficticia{}"
+CAPTIONS = {
+    "@empresa_ia": [(1, "Meet VideoScene: turn one video into a labeled 3D scene. Available today in our open-source toolkit."),
+                    (2, "Happy New Year 💚")],
+    "@laboratorio_ia": [(1, "Meet VideoScene: turn one video into a labeled 3D scene. Available today in our open-source toolkit."),
+                        (3, "Does AI help its users? In an observational study of 2,000 people who use our assistant, most reported saving time.")],
+    "@criadora_ia": [(4, "My friend built agents that model his office and shop for furniture. Comment GUIDE for my free course!"),
+                     (5, "What a year. So grateful to everyone who helped me.")],
+}
+redes.collect_instagram = lambda *_: ({name: [
+    {"conta": name, "publicado_utc": "2027-01-01T12:00:00+00:00", "texto": text, "url": URL.format(n)}
+    for n, text in items] for name, items in CAPTIONS.items()}, [])
 code = redes.main()
 data = json.dumps(result, ensure_ascii=False).encode()
 cipher = subprocess.run(

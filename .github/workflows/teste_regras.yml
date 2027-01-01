@@ -20,8 +20,9 @@ jobs:
       - run: python test_redes.py
       - run: python teste_editorial.py
         env:
+          INSTAGRAM_PROFILES: empresa_ia,laboratorio_ia,criadora_ia
           REDLISTEN_API_KEY: ${{ secrets.REDLISTEN_API_KEY }}
-          OPENRSS_TOKEN: ${{ secrets.OPENRSS_TOKEN }}
+          OPENRSS_TOKEN: nao-usado
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
