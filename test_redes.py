@@ -50,7 +50,8 @@ class Web:
 
 
 def answer(subjects, highlights=(), out=()):
-    return json.dumps({"assuntos": subjects, "destaques": list(highlights), "fora": list(out)})
+    off = [{"postagem": i, "motivo": why} for i, why in out]
+    return json.dumps({"assuntos": subjects, "destaques": list(highlights), "fora": off})
 
 
 def subject(name, posts, **extra):
@@ -58,7 +59,7 @@ def subject(name, posts, **extra):
             "fonte": "Fulano", "ressalva": "sem prova", "postagens": posts, **extra}
 
 
-REDDIT = answer([subject("a1", ["p1"])], [{"assunto": "a1", "por_que": "Útil."}], ["p2"])
+REDDIT = answer([subject("a1", ["p1"])], [{"assunto": "a1", "por_que": "Útil."}], [("p2", "meme")])
 INSTA = answer([subject("b1", ["p1"])])
 
 
@@ -143,6 +144,14 @@ with tempfile.TemporaryDirectory() as folder:
     code, sent, mails = run(Web(), '{"assuntos": [1]}', REDDIT, INSTA)
     assert code == 0 and len(sent) == 3
     assert "comments/4/" not in mails[R] and "1 fora por relevância" in mails[R]
+
+    redes.SEEN_FILE.unlink()
+
+    # descarte sem motivo previsto volta no fim; "anúncio" em comunidade vira alegação com ressalva
+    code, sent, mails = run(Web(), answer(
+        [subject("a1", ["p1"], tipo="anuncio", ressalva="")], out=[("p2", "pouco relevante")]), INSTA)
+    assert "comments/4/" in mails[R] and "0 fora por relevância" in mails[R]
+    assert "Alegação. Fonte: Fulano. Ressalva: sem confirmação independente." in mails[R]
 
     # collect: sem LLM nem e-mail
     code, sent, mails = run(Web(), MODE="collect", LLM_API_KEY="")
