@@ -208,6 +208,8 @@ with tempfile.TemporaryDirectory() as folder:
     code, sent, mails = run(Web(), MODE="collect", LLM_API_KEY="")
     assert code == 0 and not sent and not mails
 
+assert redes.category("Saudação") == "saudacao" and redes.category("relato pessoal") in redes.OFF_TOPIC
+
 shared = [{"url": "https://i/1", "conta": "@a"}, {"url": "https://i/1", "conta": "@b"}]
 assert redes.links(shared) == '<a href="https://i/1">@a e @b</a>'
 
