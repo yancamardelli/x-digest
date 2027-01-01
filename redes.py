@@ -10,6 +10,7 @@ import re
 import smtplib
 import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,7 +31,7 @@ TYPES = {
     "anuncio": "Anúncio do perfil", "alegacao": "Alegação", "relato": "Relato",
     "opiniao": "Opinião", "previsao": "Previsão",
 }
-OFF_TOPIC = {"meme", "desabafo", "relato pessoal", "saudação", "sem informação", "fora do tema", "pergunta"}
+OFF_TOPIC = {"meme", "desabafo", "relato_pessoal", "pergunta", "saudacao", "slogan", "sem_informacao", "fora_do_tema"}
 VOTES = 3  # a seleção só descarta uma postagem com pelo menos 2 votos
 SCREEN = """Você faz a triagem de uma newsletter sobre IA, automação, agentes, ferramentas e pesquisas com
 aplicação prática. Classifique cada postagem recebida em uma única categoria:
@@ -42,12 +43,13 @@ aplicação prática. Classifique cada postagem recebida em uma única categoria
   irritado.
 - meme: piada, gíria ou imagem de humor.
 - desabafo: reclamação, elogio ou sentimento, inclusive sobre limites, preços e mudanças de um serviço.
-- relato pessoal: caso, compra, equipamento, conta ou assinatura do próprio autor, sem resultado ou método útil.
+- relato_pessoal: caso, compra, equipamento, conta ou assinatura do próprio autor, sem resultado ou método útil.
 - pergunta: o autor pede ajuda, conselho ou opinião (qual plano assinar, se um serviço caiu, o que os outros
   acham) e não traz informação nova.
-- saudação: festas, agradecimentos.
-- sem informação: pelo texto, não dá para dizer qual é a notícia, o resultado ou a ferramenta.
-- fora do tema: não trata de IA, automação, robótica nem tecnologia.
+- saudacao: festas, votos de ano novo, agradecimentos.
+- slogan: frase de efeito, provocação ou convite genérico de uma marca, sem dizer o que há de novo.
+- sem_informacao: pelo texto, não dá para dizer qual é a notícia, o resultado ou a ferramenta.
+- fora_do_tema: não trata de IA, automação, robótica nem tecnologia.
 
 Responda somente com um objeto JSON, sem markdown, com todas as postagens, na ordem recebida:
 {"postagens": [{"id": "p1", "trata_de": "até 10 palavras", "categoria": "informacao"}]}
@@ -243,12 +245,19 @@ def ask(prompt, posts):
     return json.JSONDecoder().raw_decode(answer[answer.index("{"):])[0]
 
 
+def category(text):
+    """O modelo varia acentos, maiúsculas e espaços: "Saudação" e "saudacao" são a mesma categoria."""
+    plain = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode()
+    return "_".join(plain.lower().split())
+
+
 def screen(by_id):
     """Ids a descartar por relevância: os que receberam 2 ou mais votos entre as VOTES triagens."""
     votes = dict.fromkeys(by_id, 0)
     for attempt in range(1, VOTES + 1):
         try:
-            for i in {item["id"] for item in ask(SCREEN, by_id)["postagens"] if item["categoria"] in OFF_TOPIC}:
+            answer = ask(SCREEN, by_id)["postagens"]
+            for i in {item["id"] for item in answer if category(item["categoria"]) in OFF_TOPIC}:
                 if i in votes:
                     votes[i] += 1
         except (requests.RequestException, ValueError, KeyError, TypeError) as error:
