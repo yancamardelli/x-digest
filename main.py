@@ -50,6 +50,11 @@ def x_url(link):
     return "https://x.com" + urlparse(link).path
 
 
+def status_id(link):
+    """O número da postagem é igual em todas as instâncias; o resto do link pode variar."""
+    return link.split("/status/")[1].split("#")[0].split("?")[0].strip("/")
+
+
 def parse_feed(content):
     feed = feedparser.parse(content)
     # Página de erro, captcha ou aviso de bloqueio não tem links de status.
@@ -59,10 +64,14 @@ def parse_feed(content):
     return entries
 
 
-def fetch_feed(accounts, instances):
-    """Tenta cada instância. A que funcionar passa para o início da lista."""
+def fetch_feeds(accounts, instances, since):
+    """Lê todas as instâncias e junta as postagens: cada uma pode omitir postagens diferentes.
+
+    Devolve {(conta, número): postagem}, ou None se nenhuma respondeu.
+    """
     path = ",".join(accounts)
-    for instance in list(instances):
+    merged = None
+    for instance in instances:
         url = f"https://{instance}/{path}/rss"
         try:
             response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
@@ -71,11 +80,16 @@ def fetch_feed(accounts, instances):
         except (requests.RequestException, ValueError) as error:
             log.warning("Falhou %s: %s", url, error)
             continue
-        instances.remove(instance)
-        instances.insert(0, instance)
-        log.info("OK %s (%d itens)", url, len(entries))
-        return entries
-    return None
+        merged = {} if merged is None else merged
+        posts = filter(None, (to_post(e, since) for e in entries))
+        recent = {(p["conta"].lower(), status_id(p["url"])): p for p in posts}
+        new = len(recent.keys() - merged.keys())
+        merged = {**recent, **merged}
+        dates = [e["published_parsed"] for e in entries if e.get("published_parsed")]
+        newest = time.strftime("%d/%m %H:%M", max(dates)) if dates else "sem data"
+        log.info("OK %s (%d itens, mais recente %s UTC, %d na janela, %d novas)",
+                 url, len(entries), newest, len(recent), new)
+    return merged
 
 
 def plain_text(markup):
@@ -113,17 +127,15 @@ def collect(accounts, instances, since, batch_size):
         if start:
             time.sleep(2)  # gentileza com instâncias públicas
         batch = accounts[start:start + size]
-        entries = fetch_feed(batch, instances)
-        if entries is None:
+        found = fetch_feeds(batch, instances, since)
+        if found is None:
             failed += batch
             continue
-        for entry in entries:
-            post = to_post(entry, since)
-            if post:
-                posts.setdefault((post["conta"], post["url"]), post)
-    grouped = {}
-    for post in sorted(posts.values(), key=lambda p: (p["conta"].lower(), p["publicado_utc"])):
-        grouped.setdefault(post["conta"], []).append(post)
+        posts.update(found)
+    grouped, names = {}, {}
+    for (account, _), post in sorted(posts.items(), key=lambda i: (i[0][0], i[1]["publicado_utc"])):
+        # As instâncias podem diferir nas maiúsculas do nome da conta.
+        grouped.setdefault(names.setdefault(account, post["conta"]), []).append(post)
     return grouped, failed
 
 

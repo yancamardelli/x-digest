@@ -80,6 +80,19 @@ with mock.patch("smtplib.SMTP") as s:
 code, llm, send = run(fallback, LOOKBACK_HOURS="1")
 assert code == 0 and not llm.called and not send.called
 
+# junta as instâncias: cada uma traz uma postagem que a outra omitiu, sem repetir a comum
+def partial(url, **_):
+    extra = item("Só na A", "huggingface", 10, 4) if "a.invalid" in url else item("Só na B", "HuggingFace", 11, 5)
+    common = item("Comum", "huggingface" if "a.invalid" in url else "HuggingFace", 12, 1)
+    return response(('<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>'
+                     + extra + common + "</channel></rss>").encode())
+
+
+code, llm, send = run(partial, NITTER_INSTANCES="a.invalid,b.invalid")
+found = [p["url"].split("/")[-1] for posts in llm.call_args.args[0].values() for p in posts]
+assert code == 0 and sorted(found) == ["10", "11", "12"]
+assert len(llm.call_args.args[0]) == 1
+
 # todas as instâncias falham: envia alerta
 code, llm, send = run(down)
 assert code == 1 and not llm.called
