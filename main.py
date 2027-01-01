@@ -21,7 +21,7 @@ DEFAULT_INSTANCES = "nitter.netbub.com,xcopy.uk"
 # Qualquer API compatível com a da OpenAI serve: troque LLM_BASE_URL, LLM_MODEL e LLM_API_KEY.
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
-RETRY_WAITS = (30, 120, 300)  # segundos entre as tentativas na instância principal
+RETRY_WAITS = (30,)  # segundos entre as tentativas na instância principal
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/140.0 Safari/537.36"
@@ -65,8 +65,15 @@ def parse_feed(content):
     return entries
 
 
+def refusal(response):
+    """O que a instância disse ao recusar: ajuda a separar limite de acessos de bloqueio."""
+    headers = {k: response.headers[k] for k in ("Server", "Retry-After", "CF-Mitigated")
+               if k in response.headers}
+    return f"{headers} {plain_text(re.sub(r'(?s)<(style|script).*?</[^>]+>', ' ', response.text))[:300]!r}"
+
+
 def read_feed(url, waits):
-    """Lê um feed. Bloqueios do Nitter costumam ser passageiros: espera e tenta de novo."""
+    """Lê um feed e, se falhar, tenta de novo após cada espera."""
     for wait in (*waits, None):
         try:
             response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
@@ -74,6 +81,8 @@ def read_feed(url, waits):
             return parse_feed(response.content)
         except (requests.RequestException, ValueError) as error:
             log.warning("Falhou %s: %s", url, error)
+            if getattr(error, "response", None) is not None:
+                log.warning("Motivo: %s", " ".join(refusal(error.response).split()))
         if wait is not None:
             time.sleep(wait)
     return None
