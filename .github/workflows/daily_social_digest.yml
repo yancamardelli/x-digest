@@ -10,8 +10,6 @@ on:
         type: choice
         options: [full, collect]
         default: full
-  push:
-    branches: [resumo-redes] # só para a amostra; sai antes de ir para a main
 
 permissions:
   contents: read

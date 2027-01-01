@@ -66,3 +66,14 @@ No campo `mode` do **Run workflow**:
 - Se o LLM falhar, o e-mail segue só com a lista de postagens e a execução fica vermelha.
 - A API gratuita da NVIDIA é de teste: os termos dela excluem uso em produção.
 - Em repositório público, o GitHub desativa o agendamento após 60 dias sem atividade.
+
+## Resumo do Reddit e do Instagram
+`redes.py` envia um segundo e-mail diário, separado do resumo do X, só para o dono do repositório.
+
+- **Secrets:** `REDLISTEN_API_KEY` ([Redlisten](https://app.redlisten.com/?signup=1)) e `OPENRSS_TOKEN`
+  ([Open RSS](https://openrss.org/feed/token)). O destino é `SMTP_USER`; para mudar, crie `SOCIAL_RECIPIENT_EMAIL`.
+- **Variables opcionais:** `REDDIT_COMMUNITIES`, `INSTAGRAM_PROFILES` (listas separadas por vírgula) e
+  `REDDIT_TOP` (postagens por comunidade, padrão `5`).
+- Os termos do Open RSS permitem só uso pessoal: não envie este resumo a outras pessoas.
+- As duas fontes não são oficiais e podem parar. Quem falhar aparece num aviso no fim do e-mail.
+- `vistos.json` fica no cache do Actions e evita repetir postagens já enviadas.
