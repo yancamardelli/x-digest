@@ -2,7 +2,7 @@ name: Teste das regras editoriais
 
 on:
   push:
-    branches: [teste-regras]
+    branches: [teste-triagem]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parte: [reddit, instagram]
+        parte: [reddit]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

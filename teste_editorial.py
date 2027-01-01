@@ -44,9 +44,9 @@ code = redes.main()
 posts = result["postagens"][0] if result["postagens"] else []
 if posts:
     result["repeticoes"] += [again(posts) for _ in range(4 if part == "reddit" else 2)]
-if part == "reddit":  # triagem de postagens que não serviram para ajustar o prompt: 6ª a 15ª de cada comunidade
+if part == "reddit":  # triagem de postagens que não serviram para ajustar o prompt: 6ª a 25ª de cada comunidade
     wide = [p for found in result.pop("tudo")[0].values()
-            for p in sorted(found, key=lambda p: p["votos"], reverse=True)[5:15]]
+            for p in sorted(found, key=lambda p: p["votos"], reverse=True)[5:25]]
     by_id = {f"p{n}": p for n, p in enumerate(wide, 1)}
     result["amplo"] = [wide, [redes.screen(by_id) for _ in range(3)]]
 print("SAIDA", code, [[len(x) for x in r] if not isinstance(r, str) else r for r in result["repeticoes"]])
