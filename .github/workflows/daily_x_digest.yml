@@ -68,7 +68,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
-          RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
+          RECIPIENT_EMAILS: ${{ secrets.X_RECIPIENT_EMAILS || secrets.SMTP_USER }}
           NITTER_INSTANCES: ${{ vars.NITTER_INSTANCES }}
           FEED_BATCH_SIZE: ${{ vars.FEED_BATCH_SIZE }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
@@ -101,7 +101,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
-          RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
+          RECIPIENT_EMAILS: ${{ secrets.X_RECIPIENT_EMAILS || secrets.SMTP_USER }}
           NITTER_INSTANCES: ${{ vars.NITTER_INSTANCES }}
           FEED_BATCH_SIZE: ${{ vars.FEED_BATCH_SIZE }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}

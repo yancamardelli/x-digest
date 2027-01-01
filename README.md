@@ -25,7 +25,7 @@ O repositório pode ser público: chaves e e-mails ficam só nos Secrets, e o lo
 | `SMTP_PORT` | `587` (STARTTLS) ou `465` (SSL) |
 | `SMTP_USER` | o seu e-mail ou o login SMTP do provedor |
 | `SMTP_PASSWORD` | Senha de App ou chave SMTP |
-| `RECIPIENT_EMAILS` | `a@dominio.com, b@dominio.com` |
+| `X_RECIPIENT_EMAILS` | opcional: `a@dominio.com, b@dominio.com`; sem ele, o resumo vai para `SMTP_USER` |
 | `X_ACCOUNTS` | `huggingface,satyanadella,karpathy,BillGates` |
 | `SMTP_FROM` | opcional; necessário se o login não for o remetente (Brevo, Resend) |
 
@@ -34,7 +34,7 @@ O repositório pode ser público: chaves e e-mails ficam só nos Secrets, e o lo
 - **Brevo:** `SMTP_HOST=smtp-relay.brevo.com`, com o login e a chave SMTP do painel.
 
 ### Mudar contas ou destinatários
-Edite o Secret `X_ACCOUNTS` ou `RECIPIENT_EMAILS` (ícone de lápis) e salve. O GitHub não mostra
+Edite o Secret `X_ACCOUNTS` ou `X_RECIPIENT_EMAILS` (ícone de lápis) e salve. O GitHub não mostra
 o valor antigo: cole a lista completa.
 
 ### Opcionais (aba **Variables**)
@@ -49,7 +49,7 @@ o valor antigo: cole a lista completa.
 No campo `mode` do **Run workflow**:
 
 1. `collect`: lê o Nitter a partir do GitHub. Não precisa de Secrets.
-2. `email`: envia um e-mail de teste. Precisa só dos Secrets de SMTP e `RECIPIENT_EMAILS`.
+2. `email`: envia um e-mail de teste. Precisa só dos Secrets de SMTP e `X_RECIPIENT_EMAILS`.
 3. `full`: o resumo completo, como abaixo.
 1. Aba **Actions** → **Resumo diário do X** → **Run workflow**.
 2. Em `lookback_hours`, coloque `168` para garantir que haja postagens.
