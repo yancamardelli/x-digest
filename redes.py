@@ -45,7 +45,8 @@ Regras:
    único assunto, com todos os ids em "postagens". Cada id aparece uma única vez na resposta inteira.
    Várias postagens sobre o mesmo assunto não são confirmações independentes: não diga que são.
 2. Certeza: você só viu as postagens, então nada aqui é fato verificado. Atribua cada informação a
-   quem a publicou ("segundo uma postagem em r/nome", "o perfil @nome anuncia"), inclusive no título.
+   quem a publicou ("segundo uma postagem em r/nome", "o perfil @nome anuncia"). No título, use
+   "teria", "diz" ou o nome de quem afirma, e não comece com "Postagem em".
    "tipo" é um destes: anuncio, alegacao, relato, opiniao, previsao. Use "anuncio" só quando o
    perfil da própria empresa ou pessoa publica a novidade; se outra pessoa conta que alguém lançou
    algo, é "alegacao".
@@ -54,13 +55,14 @@ Regras:
    quando o tipo não for "anuncio".
 3. Relevância: "fora" é só para memes, desabafos, relatos pessoais e postagens sem relação com
    tecnologia. "motivo" é um destes: meme, desabafo, relato pessoal, fora do tema. Não use "fora" para
-   encurtar a edição: ferramentas, modelos, pesquisas, tutoriais, robótica, direção autônoma, debates
+   encurtar a edição: ferramentas, modelos, bases de dados, pesquisas, tutoriais, robótica, direção autônoma, debates
    técnicos e notícias sobre empresas de IA ficam sempre em "assuntos", mesmo com pouco texto.
 4. Destaques: de 3 a 5 assuntos, do mais ao menos relevante, sem repetir assunto. Se houver menos
    assuntos relevantes, use menos. "por_que" é uma frase sobre a utilidade prática para o leitor,
    sem apresentar a alegação como confirmada: escreva "se confirmado" ou "pode" quando couber.
 5. "tema" agrupa assuntos. Use somente um destes: Agentes e automação; Ferramentas e modelos;
-   Pesquisa; Empresas e regulação; Segurança e privacidade; Outros. "titulo" tem até 15 palavras.
+   Pesquisa; Empresas e regulação; Segurança e privacidade; Robótica e veículos autônomos;
+   Opiniões e previsões; Outros. "Outros" é só para o que não couber nos demais. "titulo" tem até 15 palavras.
    "resumo" tem de 1 a 3 frases.
 6. Revisão: confira se todo id recebido está em "assuntos" ou em "fora", se todo texto está em
    português e se não há nada que não esteja nas postagens.
@@ -222,6 +224,9 @@ def edit(posts):
 def check(answer, by_id):
     """Cada postagem entra uma vez; assunto sem postagem e destaque repetido ou solto caem."""
     left, subjects, highlights = dict(by_id), {}, []
+    # Sem um motivo previsto, a postagem não é descartada: vai para o fim do e-mail.
+    out = [left.pop(i["postagem"]) for i in answer.get("fora") or []
+           if i["postagem"] in left and i.get("motivo") in OFF_TOPIC]
     for item in answer["assuntos"]:
         for field in ("tema", "titulo", "resumo", "tipo", "fonte", "ressalva"):
             item[field] = str(item.get(field) or "").strip()
@@ -234,9 +239,6 @@ def check(answer, by_id):
         subject = subjects.get(item["assunto"])
         if subject and all(subject is not other for other, _ in highlights):
             highlights.append((subject, str(item.get("por_que") or "")))
-    # Sem um motivo previsto, a postagem não é descartada: vai para o fim do e-mail.
-    out = [left.pop(i["postagem"]) for i in answer.get("fora") or []
-           if i["postagem"] in left and i.get("motivo") in OFF_TOPIC]
     if not subjects and not out:
         raise ValueError("resposta sem nenhuma postagem reconhecida")
     return list(subjects.values()), highlights[:5], out
