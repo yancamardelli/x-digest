@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as folder:
     body = mails[R]
     assert "<script" not in body and "Título a2" not in body and "De novo" not in body
     # a ressalva aparece igual no destaque e no corpo; a postagem esquecida vai para o fim
-    assert body.count("Alegação. Fonte: Fulano. Ressalva: sem prova.") == 2
+    assert body.count("Fonte: Fulano. Ressalva: sem prova.") == body.count("Alegação: Título a1") == 2
     assert "2 postagens analisadas: 1 resumidas em 1 assunto(s), 0 fora por relevância e 1 sem" in body
     assert "Outras postagens" in body and "todas as 1 fontes responderam" in body
     assert "Outras redes: não consultadas" in body and "Fontes sem leitura" not in body
@@ -151,7 +151,7 @@ with tempfile.TemporaryDirectory() as folder:
     code, sent, mails = run(Web(), answer(
         [subject("a1", ["p1"], tipo="anuncio", ressalva="")], out=[("p2", "pouco relevante")]), INSTA)
     assert "comments/4/" in mails[R] and "0 fora por relevância" in mails[R]
-    assert "Alegação. Fonte: Fulano. Ressalva: sem confirmação independente." in mails[R]
+    assert "Fonte: Fulano. Ressalva: sem confirmação independente." in mails[R] and "Alegação: Título a1" in mails[R]
 
     # collect: sem LLM nem e-mail
     code, sent, mails = run(Web(), MODE="collect", LLM_API_KEY="")

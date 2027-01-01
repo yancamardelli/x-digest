@@ -26,13 +26,14 @@ REDDIT_HOURS, INSTAGRAM_HOURS = 30, 72
 MAX_PAGES = 4  # 5 comunidades x 4 páginas x 30 dias = 600 dos 1.000 pedidos grátis do mês
 SEEN_FILE = Path("vistos.json")
 TYPES = {
-    "anuncio": "anúncio do próprio perfil", "alegacao": "alegação", "relato": "relato de usuário",
-    "opiniao": "opinião", "previsao": "previsão",
+    "anuncio": "Anúncio do perfil", "alegacao": "Alegação", "relato": "Relato",
+    "opiniao": "Opinião", "previsao": "Previsão",
 }
 OFF_TOPIC = {"meme", "desabafo", "relato pessoal", "saudação"}
 PROMPT = """Você edita uma newsletter diária, em português do Brasil, sobre IA, automação, agentes,
 ferramentas e pesquisas com aplicação prática. Cada edição cobre uma só rede social. Você recebe
-postagens dessa rede, cada uma com um "id". O programa monta o e-mail, os links e os números: você só devolve os textos.
+postagens dessa rede, cada uma com um "id". O programa monta o e-mail,
+os links e os números: você só devolve os textos.
 
 Responda somente com um objeto JSON, sem markdown, neste formato:
 {"assuntos": [{"id": "a1", "tema": "", "titulo": "", "resumo": "", "tipo": "", "fonte": "",
@@ -45,10 +46,9 @@ Regras:
    único assunto, com todos os ids em "postagens". Cada id aparece uma única vez na resposta inteira.
    Várias postagens sobre o mesmo assunto não são confirmações independentes: não diga que são.
 2. Certeza: você só viu as postagens, então nada aqui é fato verificado. Atribua cada informação a
-   quem a publicou ("segundo uma postagem em r/nome", "o perfil @nome anuncia"). O título também
-   precisa mostrar que é uma alegação: use "teria", "diz que", "promete" ou termine com ", segundo
-   postagem em r/nome". Errado: "Ferramenta X acelera buscas em 10 vezes". Certo: "Ferramenta X
-   promete acelerar buscas em 10 vezes". Não comece o título com "Postagem em".
+   quem a publicou ("segundo uma postagem em r/nome", "o perfil @nome anuncia").
+   O programa escreve o tipo antes do título ("Alegação: ..."). Por isso, escreva "titulo" como frase
+   direta no presente, sem condicional ("teria", "processariam") e sem citar a comunidade.
    "tipo" é um destes: anuncio, alegacao, relato, opiniao, previsao. Use "anuncio" só quando o
    perfil da própria empresa ou pessoa publica a novidade; se outra pessoa conta que alguém lançou
    algo, é "alegacao".
@@ -65,8 +65,8 @@ Regras:
    sem apresentar a alegação como confirmada: escreva "se confirmado" ou "pode" quando couber.
 5. "tema" agrupa assuntos. Use somente um destes: Agentes e automação; Ferramentas e modelos;
    Pesquisa; Empresas e regulação; Segurança e privacidade; Robótica e veículos autônomos;
-   Opiniões e previsões; Outros. "Outros" é só para o que não couber nos demais. "titulo" tem até 15 palavras.
-   "resumo" tem de 1 a 3 frases.
+   Opiniões e previsões; Outros. "Outros" é só para o que não couber nos demais.
+   "titulo" tem até 15 palavras. "resumo" tem de 1 a 3 frases.
 6. Revisão: confira se todo id recebido está em "assuntos" ou em "fora", se todo texto está em
    português e se não há nada que não esteja nas postagens.
 
@@ -248,14 +248,22 @@ def check(answer, by_id):
     return list(subjects.values()), highlights[:5], out
 
 
+def kind(subject):
+    from_community = any(p["conta"].startswith("r/") for p in subject["postagens"])
+    if subject["tipo"] == "anuncio" and from_community:
+        return TYPES["alegacao"]  # numa comunidade não há como saber se quem postou é o autor
+    return TYPES.get(subject["tipo"], TYPES["alegacao"])
+
+
+def title(subject):
+    return f"<strong>{html.escape(kind(subject))}: {html.escape(subject['titulo'])}</strong>"
+
+
 def certainty(subject):
-    """A mesma frase vai no destaque e no corpo: a ressalva não se perde no caminho."""
-    kind = TYPES.get(subject["tipo"], TYPES["alegacao"])
-    if kind == TYPES["anuncio"] and any(p["conta"].startswith("r/") for p in subject["postagens"]):
-        kind = TYPES["alegacao"]  # numa comunidade não há como saber se quem postou é o autor
+    """Tipo, fonte e ressalva vão iguais no destaque e no corpo: nada se perde no caminho."""
     source = subject["fonte"] or ", ".join(dict.fromkeys(p["conta"] for p in subject["postagens"]))
-    caveat = subject["ressalva"] or ("" if kind == TYPES["anuncio"] else "sem confirmação independente")
-    return f"{kind[0].upper()}{kind[1:]}. Fonte: {source}." + (f" Ressalva: {caveat.rstrip('.')}." if caveat else "")
+    caveat = subject["ressalva"] or ("" if kind(subject) == TYPES["anuncio"] else "sem confirmação independente")
+    return f"Fonte: {source.rstrip('.')}." + (f" Ressalva: {caveat.rstrip('.')}." if caveat else "")
 
 
 def links(posts):
@@ -310,7 +318,7 @@ def build_html(name, today, edition, posts, hours, sources, read, grouped):
         body.append("<p>Nenhuma postagem dentro dos temas da newsletter.</p>")
     if highlights:
         body.append("<h2>Destaques</h2><ul>")
-        body += [f"<li><strong>{say(s['titulo'])}</strong><br><em>{say(certainty(s))}</em><br>"
+        body += [f"<li>{title(s)}<br><em>{say(certainty(s))}</em><br>"
                  f"Por que importa: {say(why)}<br>{links(s['postagens'])}</li>" for s, why in highlights]
         body.append("</ul>")
     themes = {}
@@ -320,7 +328,7 @@ def build_html(name, today, edition, posts, hours, sources, read, grouped):
         body.append("<h2>Publicações por tema</h2>")
     for theme, items in themes.items():
         body.append(f"<h3>{say(theme)}</h3><ul>")
-        body += [f"<li><strong>{say(s['titulo'])}</strong>: {say(s['resumo'])}<br>"
+        body += [f"<li>{title(s)}<br>{say(s['resumo'])}<br>"
                  f"<em>{say(certainty(s))}</em><br>{links(s['postagens'])}</li>" for s in items]
         body.append("</ul>")
     if missing:
