@@ -261,10 +261,20 @@ def edit(posts):
         return [], [], out
     for attempt in (1, 2):
         try:
-            return (*check(ask(PROMPT, by_id), by_id), out)
+            subjects, highlights = check(ask(PROMPT, by_id), by_id)
+            break
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             log.warning("Resposta do LLM inválida (tentativa %d): %s", attempt, type(error).__name__)
-    raise ValueError("o modelo não devolveu a edição no formato pedido")
+    else:
+        raise ValueError("o modelo não devolveu a edição no formato pedido")
+    used = {post["url"] for subject in subjects for post in subject["postagens"]}
+    forgotten = {i: post for i, post in by_id.items() if post["url"] not in used}
+    if forgotten:  # pede só o que faltou; se falhar, a postagem ainda sai no fim do e-mail
+        try:
+            subjects += check(ask(PROMPT, forgotten), forgotten)[0]
+        except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as error:
+            log.warning("Sem resumo para %d esquecida(s): %s", len(forgotten), type(error).__name__)
+    return subjects, highlights, out
 
 
 def check(answer, by_id):
