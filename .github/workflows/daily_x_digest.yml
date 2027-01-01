@@ -69,7 +69,7 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
           RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
-          NITTER_INSTANCES: ${{ vars.NITTER_INSTANCES }}
+          NITTER_INSTANCES: fora-do-ar.invalid
           FEED_BATCH_SIZE: ${{ vars.FEED_BATCH_SIZE }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
