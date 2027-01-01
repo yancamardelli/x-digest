@@ -1,3 +1,9 @@
-feedparser>=6.0,<7
-nh3>=0.2,<1
-requests>=2.31,<3
+# Versões fixas: para atualizar, troque aqui e rode os testes antes de publicar.
+certifi==2026.11.20
+charset-normalizer==3.5.3
+feedparser==6.0.14
+feedparser-sgmllib==2.2.0
+idna==3.22
+nh3==0.3.8
+requests==2.34.2
+urllib3==2.8.1

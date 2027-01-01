@@ -30,20 +30,23 @@ TYPES = {
     "anuncio": "Anúncio do perfil", "alegacao": "Alegação", "relato": "Relato",
     "opiniao": "Opinião", "previsao": "Previsão",
 }
-OFF_TOPIC = {"meme", "desabafo", "relato pessoal", "saudação", "sem informação", "fora do tema"}
+OFF_TOPIC = {"meme", "desabafo", "relato pessoal", "saudação", "sem informação", "fora do tema", "pergunta"}
 VOTES = 3  # a seleção só descarta uma postagem com pelo menos 2 votos
 SCREEN = """Você faz a triagem de uma newsletter sobre IA, automação, agentes, ferramentas e pesquisas com
 aplicação prática. Classifique cada postagem recebida em uma única categoria:
 
-- informacao: traz notícia, lançamento, ferramenta, modelo, base de dados, pesquisa, tutorial, lei, processo,
-  demonstração de robô ou carro autônomo, previsão, declaração de pessoa ou empresa do setor, ou argumento
-  técnico que outras pessoas possam usar. Vale mesmo que só haja o título, que o tom seja irritado ou que
-  o autor conte a própria experiência, desde que dê para dizer qual é a informação.
-- meme: piada ou imagem de humor.
-- desabafo: o autor só expressa sentimento, sem informação técnica.
-- relato pessoal: caso, compra, equipamento ou dúvida do próprio autor, sem resultado ou método útil a outros.
+- informacao: depois de ler, outra pessoa sabe algo novo e útil sobre IA ou tecnologia: notícia, lançamento,
+  ferramenta, modelo, base de dados, pesquisa, comparação com resultados, tutorial, lei, processo, demonstração
+  de robô ou carro autônomo, previsão ou declaração de pessoa ou empresa conhecida do setor, ou argumento técnico
+  com razões. Vale mesmo que só haja o título, desde que ele já diga qual é a novidade, e mesmo que o tom seja
+  irritado.
+- meme: piada, gíria ou imagem de humor.
+- desabafo: reclamação, elogio ou sentimento, inclusive sobre limites, preços e mudanças de um serviço.
+- relato pessoal: caso, compra, equipamento, conta ou assinatura do próprio autor, sem resultado ou método útil.
+- pergunta: o autor pede ajuda, conselho ou opinião (qual plano assinar, se um serviço caiu, o que os outros
+  acham) e não traz informação nova.
 - saudação: festas, agradecimentos.
-- sem informação: pelo texto, não dá para dizer qual é a notícia ou a ferramenta.
+- sem informação: pelo texto, não dá para dizer qual é a notícia, o resultado ou a ferramenta.
 - fora do tema: não trata de IA, automação, robótica nem tecnologia.
 
 Responda somente com um objeto JSON, sem markdown, com todas as postagens, na ordem recebida:
@@ -111,6 +114,9 @@ def get(name, url, params, headers):
         page = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", response.text)
         text = " ".join(x.plain_text(page).split()).replace(params["token"], "***")
         log.warning("Open RSS: %s", text[:400])
+        if "verified feed reader" in text:
+            # Recusa a rede de onde veio o pedido (visto só na us-west-2 do GitHub), não o feed.
+            raise Unavailable(name)
     if response.status_code in (401, 403, 429):
         raise Unavailable(name)
     return None
@@ -196,7 +202,7 @@ def collect_instagram(names, token, now):
     """Lê cada feed duas vezes: a primeira leitura faz o Open RSS buscar o que há de novo.
 
     Só quem falhou nas duas ganha uma terceira. O Open RSS pede de 15 a 20 minutos entre
-    leituras do mesmo feed e restringe por um tempo quem insiste antes disso (503).
+    leituras do mesmo feed.
     """
     found = {}
     try:
@@ -258,10 +264,20 @@ def edit(posts):
         return [], [], out
     for attempt in (1, 2):
         try:
-            return (*check(ask(PROMPT, by_id), by_id), out)
+            subjects, highlights = check(ask(PROMPT, by_id), by_id)
+            break
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             log.warning("Resposta do LLM inválida (tentativa %d): %s", attempt, type(error).__name__)
-    raise ValueError("o modelo não devolveu a edição no formato pedido")
+    else:
+        raise ValueError("o modelo não devolveu a edição no formato pedido")
+    used = {post["url"] for subject in subjects for post in subject["postagens"]}
+    forgotten = {i: post for i, post in by_id.items() if post["url"] not in used}
+    if forgotten:  # pede só o que faltou; se falhar, a postagem ainda sai no fim do e-mail
+        try:
+            subjects += check(ask(PROMPT, forgotten), forgotten)[0]
+        except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as error:
+            log.warning("Sem resumo para %d esquecida(s): %s", len(forgotten), type(error).__name__)
+    return subjects, highlights, out
 
 
 def check(answer, by_id):
@@ -386,7 +402,9 @@ def publish(name, today, hours, sources, read, grouped):
     if not read:
         x.send_email(
             f"ALERTA: {name} indisponível - {today}",
-            f"<p>Nenhuma fonte do {name} trouxe dados. Confira a chave do serviço de leitura.</p>",
+            f"<p>Nenhuma fonte do {name} trouxe dados hoje: o serviço de leitura falhou ou recusou o pedido. "
+            f"Isso não significa que não houve postagens. A próxima leitura busca as últimas {hours} h.</p>"
+            "<p>Se o alerta se repetir por dois dias, confira a chave do serviço.</p>",
         )
         return [], 1
     posts = [post for found in grouped.values() for post in found]

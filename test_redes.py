@@ -41,13 +41,14 @@ def feed(*ages):
 class Web:
     def __init__(self, feeds=(b"", feed(10, 100)), reddit_status=200, insta_status=200):
         self.feeds, self.status, self.calls = list(feeds), (reddit_status, insta_status), []
+        self.page = "<p>limite token-i</p>"
         self.waits = []
 
     def __call__(self, url, params, **_):
         self.calls.append(url)
         if "redlisten" in url:
             return mock.Mock(status_code=self.status[0], json=lambda: {"data": PAGES[params.get("after")]})
-        return mock.Mock(status_code=self.status[1], content=self.feeds.pop(0), text="<p>limite token-i</p>")
+        return mock.Mock(status_code=self.status[1], content=self.feeds.pop(0), text=self.page)
 
 
 def answer(subjects, highlights=()):
@@ -67,13 +68,15 @@ REDDIT = answer([subject("a1", ["p1"])], [{"assunto": "a1", "por_que": "Útil."}
 INSTA = answer([subject("b1", ["p1"])])
 
 
-def run(web, *summaries, votes=(), **extra):
+def run(web, *summaries, votes=(), forgotten="{}", **extra):
     """Devolve (código, chamadas ao LLM, {assunto do e-mail sem a data: corpo})."""
     votes, edits, sent = list(votes), list(summaries or [REDDIT, INSTA]), []
 
     def summarize(payload):
         if redes.x.SYSTEM_PROMPT is redes.SCREEN:
             return votes.pop(0) if votes else vote(p1="informacao")
+        if forgotten and [p["id"] for p in payload["postagens"]] == ["p2"]:
+            return forgotten  # segundo pedido, só com o que faltou
         sent.append(payload["postagens"])
         reply = edits.pop(0)
         if isinstance(reply, Exception):
@@ -131,6 +134,16 @@ with tempfile.TemporaryDirectory() as folder:
     assert sum("openrss" in url for url in web.calls) == 3 and web.waits.count(961) == 2
     redes.SEEN_FILE.unlink()
 
+    # recusa da rede inteira (503 com "verified feed reader"): não insiste, e o dia seguinte recupera tudo
+    web = Web(insta_status=503, feeds=[b""])
+    web.page = "<p>logging in or using a verified feed reader can fix it</p>"
+    code, sent, mails = run(web, REDDIT)
+    assert code == 1 and sum("openrss" in url for url in web.calls) == 1
+    assert "últimas 72 h" in mails["ALERTA: Instagram indisponível"]
+    code, sent, mails = run(Web(feeds=[feed(30)] * 2), answer([subject("a1", ["p1"])]), INSTA)
+    assert "instagram.com/p/0" in mails[I]
+    redes.SEEN_FILE.unlink()
+
     # a terceira leitura é só para quem falhou nas duas primeiras
     web = Web(feeds=[feed(10), b"", feed(10), b"", feed(10)])
     code, sent, mails = run(web, INSTAGRAM_PROFILES="openai,nvidia")
@@ -173,6 +186,12 @@ with tempfile.TemporaryDirectory() as folder:
     # um só voto, motivo desconhecido ou triagem inválida não descartam nada
     code, sent, mails = run(Web(), votes=[off, "sem json", vote(p2="pouco relevante")])
     assert code == 0 and "comments/4/" in mails[R] and "0 fora por relevância" in mails[R]
+    redes.SEEN_FILE.unlink()
+
+    # postagem esquecida na edição: um novo pedido só com ela; não fica no fim do e-mail
+    code, sent, mails = run(Web(), forgotten=answer([subject("a1", ["p2"], titulo="Recuperada")]))
+    assert code == 0 and "Recuperada" in mails[R] and "Outras postagens" not in mails[R]
+    assert "2 resumidas em 2 assunto(s), 0 fora por relevância e 0 sem" in mails[R]
     redes.SEEN_FILE.unlink()
 
     # tudo descartado: o e-mail diz isso, sem pedir a edição
