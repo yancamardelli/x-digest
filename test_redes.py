@@ -49,61 +49,106 @@ class Web:
         return mock.Mock(status_code=self.status[1], content=self.feeds.pop(0), text="<p>limite token-i</p>")
 
 
-def run(web, summary="<p>ok</p>", **extra):
+def answer(subjects, highlights=(), out=()):
+    return json.dumps({"assuntos": subjects, "destaques": list(highlights), "fora": list(out)})
+
+
+def subject(name, posts, **extra):
+    return {"id": name, "tema": "IA", "titulo": f"Título {name}", "resumo": "Resumo.", "tipo": "alegacao",
+            "fonte": "Fulano", "ressalva": "sem prova", "postagens": posts, **extra}
+
+
+REDDIT = answer([subject("a1", ["p1"])], [{"assunto": "a1", "por_que": "Útil."}], ["p2"])
+INSTA = answer([subject("b1", ["p1"])])
+
+
+def run(web, *summaries, **extra):
+    """Devolve (código, chamadas ao LLM, {assunto do e-mail sem a data: corpo})."""
     with mock.patch.dict(os.environ, {**CONFIG, **extra}, clear=True), \
          mock.patch.object(redes.requests, "get", side_effect=web), \
          mock.patch.object(redes.time, "sleep"), \
-         mock.patch.object(redes.x, "summarize", side_effect=[summary]) as llm, \
+         mock.patch.object(redes.x, "summarize", side_effect=summaries or [REDDIT, INSTA]) as llm, \
          mock.patch.object(redes.x, "send_email") as send:
-        return redes.main(), llm, send
+        code = redes.main()
+    mails = {call.args[0].rsplit(" - ", 1)[0]: call.args[1] for call in send.call_args_list}
+    assert len(mails) == send.call_count
+    return code, [call.args[0]["postagens"] for call in llm.call_args_list], mails
 
+
+R, I = "Resumo Diário do Reddit", "Resumo Diário do Instagram"
 
 with tempfile.TemporaryDirectory() as folder:
     redes.SEEN_FILE = Path(folder) / "vistos.json"
 
-    # paginação, janela, filtro de votos, segunda leitura do Instagram e links inventados
+    # um e-mail por rede; paginação, janela, filtro de votos e segunda leitura do Instagram
     web = Web()
-    code, llm, send = run(web, '<a href="https://falso.invalid/">golpe</a><script>x()</script>')
-    sent = llm.call_args.args[0]
+    code, sent, mails = run(web, "```json\n" + answer(
+        [subject("a1", ["p1", "p99"], resumo="<script>x()</script>"), subject("a2", ["p1"])],
+        [{"assunto": "a1", "por_que": "Útil."}, {"assunto": "a1", "por_que": "De novo."}, {"assunto": "a9"}],
+    ) + "\n```", INSTA)
     assert code == 0 and sum("redlisten" in url for url in web.calls) == 2
-    assert [p["votos"] for p in sent["r/OpenAI"]] == [90, 50]
-    assert [p["url"] for p in sent["@openai"]] == ["https://www.instagram.com/p/0"]
-    body = send.call_args.args[1]
-    assert "falso.invalid" not in body and "<script" not in body
-    assert "comments/2/" in body and "comments/4/" in body and "instagram.com/p/0" in body
+    assert [[(p["id"], p["conta"], p.get("votos")) for p in posts] for posts in sent] == [
+        [("p1", "r/OpenAI", 90), ("p2", "r/OpenAI", 50)], [("p1", "@openai", None)]]
+    assert list(mails) == [R, I]
+    body = mails[R]
+    assert "<script" not in body and "Título a2" not in body and "De novo" not in body
+    # a ressalva aparece igual no destaque e no corpo; a postagem esquecida vai para o fim
+    assert body.count("Alegação. Fonte: Fulano. Ressalva: sem prova.") == 2
+    assert "2 postagens analisadas: 1 resumidas em 1 assunto(s), 0 fora por relevância e 1 sem" in body
+    assert "Outras postagens" in body and "todas as 1 fontes responderam" in body
+    assert "Outras redes: não consultadas" in body and "Fontes sem leitura" not in body
+    assert "comments/2/" in body and "comments/4/" in body and "instagram.com" not in body
+    assert "instagram.com/p/0" in mails[I] and "reddit.com" not in mails[I]
 
-    # no dia seguinte, não repete o que já foi enviado
-    code, llm, send = run(Web())
-    assert [p["votos"] for p in llm.call_args.args[0]["r/OpenAI"]] == [5]
-    assert "@openai" not in llm.call_args.args[0]
-    code, llm, send = run(Web())
-    assert code == 0 and not llm.called and not send.called
+    # no dia seguinte, não repete o que já foi enviado; rede sem novidades não gera e-mail
+    code, sent, mails = run(Web(), answer([subject("a1", ["p1"])]))
+    assert [(p["conta"], p["votos"]) for p in sent[0]] == [("r/OpenAI", 5)]
+    assert code == 0 and list(mails) == [R]
+    code, sent, mails = run(Web())
+    assert code == 0 and not sent and not mails
     redes.SEEN_FILE.unlink()
 
     # feed em atualização (503): tenta de novo uma vez
     web = Web(insta_status=503, feeds=[b"", b""])
-    code, llm, send = run(web)
+    run(web)
     assert sum("openrss" in url for url in web.calls) == 2
     redes.SEEN_FILE.unlink()
 
-    # uma rede fora: o resumo sai com aviso; para no primeiro bloqueio
+    # um perfil falha e outro responde: leitura parcial, nunca "sem novidades"
+    code, sent, mails = run(Web(feeds=[b"", b"", feed(10), b""]), INSTAGRAM_PROFILES="openai,nvidia")
+    body = mails[I]
+    assert code == 0 and "leitura parcial, 1 de 2 fontes responderam" in body and "sem novidades" not in body
+    assert "Fontes sem leitura</h2><p>@nvidia." in body
+    redes.SEEN_FILE.unlink()
+
+    # uma rede inteira fora: alerta só dela; a outra sai normalmente; para no primeiro bloqueio
     web = Web(insta_status=403)
-    code, llm, send = run(web)
-    assert code == 0 and "não foi possível ler: @openai" in send.call_args.args[1]
+    code, sent, mails = run(web)
+    assert code == 1 and list(mails) == [R, "ALERTA: Instagram indisponível"]
     assert sum("openrss" in url for url in web.calls) == 1
     redes.SEEN_FILE.unlink()
 
-    # tudo fora: alerta
-    code, llm, send = run(Web(reddit_status=401, insta_status=403))
-    assert code == 1 and not llm.called and send.call_args.args[0].startswith("ALERTA")
+    # tudo fora: um alerta por rede, sem LLM
+    code, sent, mails = run(Web(reddit_status=401, insta_status=403))
+    assert code == 1 and not sent and all(name.startswith("ALERTA") for name in mails) and len(mails) == 2
 
-    # LLM fora: envia a lista e termina com erro
-    code, llm, send = run(Web(), ValueError("vazio"))
-    assert code == 1 and "falhou" in send.call_args.args[1] and "comments/2/" in send.call_args.args[1]
-    assert json.loads(redes.SEEN_FILE.read_text())
+    # LLM falha numa rede: envia a lista, termina com erro e não atrapalha a outra
+    code, sent, mails = run(Web(), "sem json", ValueError("vazio"), INSTA)
+    assert code == 1 and "falhou" in mails[R] and "comments/2/" in mails[R]
+    assert "falhou" not in mails[I] and "Título b1" in mails[I]
+    assert len(json.loads(redes.SEEN_FILE.read_text())) == 3
+    redes.SEEN_FILE.unlink()
+
+    # resposta inválida: tenta mais uma vez; postagem fora por relevância não volta no fim
+    code, sent, mails = run(Web(), '{"assuntos": [1]}', REDDIT, INSTA)
+    assert code == 0 and len(sent) == 3
+    assert "comments/4/" not in mails[R] and "1 fora por relevância" in mails[R]
 
     # collect: sem LLM nem e-mail
-    code, llm, send = run(Web(), MODE="collect", LLM_API_KEY="")
-    assert code == 0 and not llm.called and not send.called
+    code, sent, mails = run(Web(), MODE="collect", LLM_API_KEY="")
+    assert code == 0 and not sent and not mails
+
+shared = [{"url": "https://i/1", "conta": "@a"}, {"url": "https://i/1", "conta": "@b"}]
+assert redes.links(shared) == '<a href="https://i/1">@a e @b</a>'
 
 print("OK: todos os testes passaram")
