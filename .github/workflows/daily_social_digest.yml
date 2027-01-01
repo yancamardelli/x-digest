@@ -38,7 +38,7 @@ jobs:
           restore-keys: vistos-
       - run: python redes.py
         env:
-          MODE: ${{ github.event_name == 'push' && 'collect' || inputs.mode }}
+          MODE: ${{ inputs.mode }}
           REDLISTEN_API_KEY: ${{ secrets.REDLISTEN_API_KEY }}
           OPENRSS_TOKEN: ${{ secrets.OPENRSS_TOKEN }}
           REDDIT_COMMUNITIES: ${{ vars.REDDIT_COMMUNITIES }}
