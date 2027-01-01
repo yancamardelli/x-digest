@@ -56,6 +56,10 @@ def get(name, url, params, headers):
     if response.status_code == 200:
         return response
     log.warning("Falhou %s: HTTP %s", name, response.status_code)
+    if name.startswith("@"):  # o Open RSS explica a recusa na página de erro
+        page = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", response.text)
+        text = " ".join(x.plain_text(page).split()).replace(params["token"], "***")
+        log.warning("Open RSS: %s", text[:400])
     if response.status_code in (401, 403, 429, 503):
         raise Unavailable(name)
     return None

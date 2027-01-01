@@ -46,7 +46,7 @@ class Web:
         self.calls.append(url)
         if "redlisten" in url:
             return mock.Mock(status_code=self.status[0], json=lambda: {"data": PAGES[params.get("after")]})
-        return mock.Mock(status_code=self.status[1], content=self.feeds.pop(0))
+        return mock.Mock(status_code=self.status[1], content=self.feeds.pop(0), text="<p>limite token-i</p>")
 
 
 def run(web, summary="<p>ok</p>", **extra):
