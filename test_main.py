@@ -119,6 +119,10 @@ code, llm, send = run(fallback)
 body = send.call_args.args[0].get_payload()[0].get_payload(decode=True).decode()
 assert code == 0 and "Podem faltar postagens de: @huggingface" in body
 
+# primeira tentativa do dia com problema: sem e-mail, termina com erro para haver a segunda
+code, llm, send = run(fallback, FINAL_ATTEMPT="0")
+assert code == 1 and not llm.called and not send.called
+
 # todas as instâncias falham: envia alerta
 code, llm, send = run(down)
 assert code == 1 and not llm.called

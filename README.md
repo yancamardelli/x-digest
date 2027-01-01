@@ -56,12 +56,12 @@ No campo `mode` do **Run workflow**:
 3. Abra a execução e veja o log do passo `python main.py`. Confira também o spam.
 
 ## Comportamentos a conhecer
-- O agendamento é 08:00 UTC (05:00 em Salvador). O GitHub pode atrasar execuções agendadas,
-  o que pode deixar pequenas lacunas ou repetições entre um dia e outro.
+- O agendamento é 08:00 UTC (05:00 em Salvador), mas o GitHub pode atrasá-lo em várias horas.
+  A janela começa na última execução agendada que deu certo, para não deixar lacunas.
 - Retweets usam a data da postagem original: retweet de algo com mais de 24 h não entra.
 - Cada feed traz uma quantidade limitada de itens; uma conta muito ativa pode ter postagens cortadas.
 - Instâncias públicas podem bloquear os servidores do GitHub. O script não tenta contornar
-  verificações antibot; insiste por alguns minutos na principal e segue com a reserva.
+  verificações antibot; segue com a reserva e faz uma única nova tentativa cerca de uma hora depois.
 - Se a principal não responder, o e-mail avisa que podem faltar postagens.
 - Todas as instâncias são lidas e as postagens são juntadas sem repetição. Uma instância pode
   responder com um feed desatualizado: o log mostra a postagem mais recente de cada uma.

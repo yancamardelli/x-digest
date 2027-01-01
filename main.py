@@ -298,6 +298,12 @@ def main():
                  sum(map(len, grouped.values())), failed or "nenhuma", partial or "nenhuma")
         return 1 if failed or partial else 0
 
+    # Na primeira tentativa do dia, um problema não gera e-mail: haverá outra mais tarde.
+    final = env("FINAL_ATTEMPT", "1") != "0"
+    if (failed or partial) and not final:
+        log.warning("Coleta incompleta. Nenhum e-mail enviado; nova tentativa mais tarde.")
+        return 1
+
     if len(failed) == len(accounts):
         send_email(
             f"ALERTA: Nitter indisponível - {today}",
@@ -322,6 +328,8 @@ def main():
     except (requests.RequestException, ValueError, KeyError, IndexError) as error:
         # API gratuita pode falhar: envia a lista sem resumo e deixa a execução vermelha.
         log.error("Sem resumo: %s", error)
+        if not final:
+            return 1
         summary, code = "<p><strong>O resumo por IA falhou hoje.</strong></p>", 1
     send_email(f"Resumo Diário do X - {today}", build_html(summary, grouped, failed, partial, instances))
     return code

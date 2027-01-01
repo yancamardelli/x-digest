@@ -13,9 +13,13 @@ on:
       lookback_hours:
         description: "Janela em horas (use 168 para testar)"
         default: "24"
+      retry_wait_minutes:
+        description: "Espera antes da segunda tentativa, em minutos"
+        default: "60"
 
 permissions:
   contents: read
+  actions: read # para ver quando foi a última execução que deu certo
 
 concurrency:
   group: x-digest
@@ -23,7 +27,9 @@ concurrency:
 jobs:
   digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
+    outputs:
+      result: ${{ steps.run.outcome }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -32,6 +38,59 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python test_main.py
+      - &window
+        name: Calcular a janela
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOOKBACK_INPUT: ${{ inputs.lookback_hours }}
+        run: |
+          # O GitHub atrasa o agendamento em horas: a janela começa na última execução que deu certo.
+          hours="${LOOKBACK_INPUT:-24}"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily_x_digest.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty') || last=""
+            if [ -n "$last" ]; then
+              minutes=$(( ($(date +%s) - $(date -d "$last" +%s)) / 60 + 5 ))
+              hours=$(awk -v m="$minutes" 'BEGIN { h = m / 60; if (h > 168) h = 168; printf "%.2f", h }')
+            fi
+          fi
+          echo "Janela: $hours h"
+          echo "LOOKBACK_HOURS=$hours" >> "$GITHUB_ENV"
+      - id: run
+        continue-on-error: true # a segunda tentativa decide o resultado
+        run: python main.py
+        env:
+          FINAL_ATTEMPT: "0"
+          MODE: ${{ inputs.mode }}
+          X_ACCOUNTS: ${{ secrets.X_ACCOUNTS }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          RECIPIENT_EMAILS: ${{ secrets.RECIPIENT_EMAILS }}
+          NITTER_INSTANCES: ${{ vars.NITTER_INSTANCES }}
+          FEED_BATCH_SIZE: ${{ vars.FEED_BATCH_SIZE }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+
+  # O Nitter às vezes recusa uma execução inteira: uma única nova tentativa, bem depois.
+  second_attempt:
+    needs: digest
+    if: needs.digest.outputs.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - run: sleep "${WAIT_MINUTES:-60}m"
+        env:
+          WAIT_MINUTES: ${{ inputs.retry_wait_minutes }}
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - *window
       - run: python main.py
         env:
           MODE: ${{ inputs.mode }}
@@ -47,4 +106,3 @@ jobs:
           FEED_BATCH_SIZE: ${{ vars.FEED_BATCH_SIZE }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           LLM_MODEL: ${{ vars.LLM_MODEL }}
-          LOOKBACK_HOURS: ${{ inputs.lookback_hours }}
