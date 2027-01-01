@@ -67,13 +67,15 @@ REDDIT = answer([subject("a1", ["p1"])], [{"assunto": "a1", "por_que": "Útil."}
 INSTA = answer([subject("b1", ["p1"])])
 
 
-def run(web, *summaries, votes=(), **extra):
+def run(web, *summaries, votes=(), forgotten="{}", **extra):
     """Devolve (código, chamadas ao LLM, {assunto do e-mail sem a data: corpo})."""
     votes, edits, sent = list(votes), list(summaries or [REDDIT, INSTA]), []
 
     def summarize(payload):
         if redes.x.SYSTEM_PROMPT is redes.SCREEN:
             return votes.pop(0) if votes else vote(p1="informacao")
+        if forgotten and [p["id"] for p in payload["postagens"]] == ["p2"]:
+            return forgotten  # segundo pedido, só com o que faltou
         sent.append(payload["postagens"])
         reply = edits.pop(0)
         if isinstance(reply, Exception):
@@ -173,6 +175,12 @@ with tempfile.TemporaryDirectory() as folder:
     # um só voto, motivo desconhecido ou triagem inválida não descartam nada
     code, sent, mails = run(Web(), votes=[off, "sem json", vote(p2="pouco relevante")])
     assert code == 0 and "comments/4/" in mails[R] and "0 fora por relevância" in mails[R]
+    redes.SEEN_FILE.unlink()
+
+    # postagem esquecida na edição: um novo pedido só com ela; não fica no fim do e-mail
+    code, sent, mails = run(Web(), forgotten=answer([subject("a1", ["p2"], titulo="Recuperada")]))
+    assert code == 0 and "Recuperada" in mails[R] and "Outras postagens" not in mails[R]
+    assert "2 resumidas em 2 assunto(s), 0 fora por relevância e 0 sem" in mails[R]
     redes.SEEN_FILE.unlink()
 
     # tudo descartado: o e-mail diz isso, sem pedir a edição
