@@ -29,7 +29,7 @@ TYPES = {
     "anuncio": "anúncio do próprio perfil", "alegacao": "alegação", "relato": "relato de usuário",
     "opiniao": "opinião", "previsao": "previsão",
 }
-OFF_TOPIC = {"meme", "desabafo", "relato pessoal", "fora do tema"}
+OFF_TOPIC = {"meme", "desabafo", "relato pessoal", "saudação"}
 PROMPT = """Você edita uma newsletter diária, em português do Brasil, sobre IA, automação, agentes,
 ferramentas e pesquisas com aplicação prática. Cada edição cobre uma só rede social. Você recebe
 postagens dessa rede, cada uma com um "id". O programa monta o e-mail, os links e os números: você só devolve os textos.
@@ -45,18 +45,21 @@ Regras:
    único assunto, com todos os ids em "postagens". Cada id aparece uma única vez na resposta inteira.
    Várias postagens sobre o mesmo assunto não são confirmações independentes: não diga que são.
 2. Certeza: você só viu as postagens, então nada aqui é fato verificado. Atribua cada informação a
-   quem a publicou ("segundo uma postagem em r/nome", "o perfil @nome anuncia"). No título, use
-   "teria", "diz" ou o nome de quem afirma, e não comece com "Postagem em".
+   quem a publicou ("segundo uma postagem em r/nome", "o perfil @nome anuncia"). O título também
+   precisa mostrar que é uma alegação: use "teria", "diz que", "promete" ou termine com ", segundo
+   postagem em r/nome". Errado: "Ferramenta X acelera buscas em 10 vezes". Certo: "Ferramenta X
+   promete acelerar buscas em 10 vezes". Não comece o título com "Postagem em".
    "tipo" é um destes: anuncio, alegacao, relato, opiniao, previsao. Use "anuncio" só quando o
    perfil da própria empresa ou pessoa publica a novidade; se outra pessoa conta que alguém lançou
    algo, é "alegacao".
    "fonte" diz quem afirma, prevê ou opina, por exemplo "Fulano, citado em r/nome".
    "ressalva" diz em poucas palavras o que falta para confiar na informação. Nunca a deixe vazia
    quando o tipo não for "anuncio".
-3. Relevância: "fora" é só para memes, desabafos, relatos pessoais e postagens sem relação com
-   tecnologia. "motivo" é um destes: meme, desabafo, relato pessoal, fora do tema. Não use "fora" para
-   encurtar a edição: ferramentas, modelos, bases de dados, pesquisas, tutoriais, robótica, direção autônoma, debates
-   técnicos e notícias sobre empresas de IA ficam sempre em "assuntos", mesmo com pouco texto.
+3. Relevância: em "fora" entram somente memes, desabafos, relatos pessoais sem relação clara com IA
+   ou tecnologia e saudações de festas ou agradecimentos. "motivo" é um destes: meme, desabafo,
+   relato pessoal, saudação. Todo o resto fica em "assuntos", mesmo com pouco texto: ferramentas,
+   modelos, bases de dados, pesquisas, tutoriais, robótica, direção autônoma, debates técnicos e
+   notícias ou declarações sobre empresas de IA. A prioridade aparece na ordem dos destaques.
 4. Destaques: de 3 a 5 assuntos, do mais ao menos relevante, sem repetir assunto. Se houver menos
    assuntos relevantes, use menos. "por_que" é uma frase sobre a utilidade prática para o leitor,
    sem apresentar a alegação como confirmada: escreva "se confirmado" ou "pode" quando couber.
