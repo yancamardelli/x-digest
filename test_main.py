@@ -79,7 +79,7 @@ with mock.patch("smtplib.SMTP") as s:
     assert list(llm.call_args.args[0]) == ["huggingface"]
 
 # sem postagens na janela: não chama o LLM nem envia e-mail
-code, llm, send = run(fallback, LOOKBACK_HOURS="1")
+code, llm, send = run(lambda url, **_: response(RSS), LOOKBACK_HOURS="1")
 assert code == 0 and not llm.called and not send.called
 
 # junta as instâncias: cada uma traz uma postagem que a outra omitiu, sem repetir a comum
@@ -109,13 +109,23 @@ def flaky(url, **_):
 code, llm, send = run(flaky, NITTER_INSTANCES="nitter.netbub.com")
 assert code == 0 and llm.called and len(calls) == 2
 
+# principal bloqueada e reserva sem nada novo: avisa em vez de parecer um dia sem postagens
+code, llm, send = run(fallback, LOOKBACK_HOURS="1")
+assert code == 1 and not llm.called
+assert "incompleta" in send.call_args.args[0]["Subject"]
+
+# principal bloqueada, mas a reserva trouxe postagens: envia com aviso
+code, llm, send = run(fallback)
+body = send.call_args.args[0].get_payload()[0].get_payload(decode=True).decode()
+assert code == 0 and "Podem faltar postagens de: @huggingface" in body
+
 # todas as instâncias falham: envia alerta
 code, llm, send = run(down)
 assert code == 1 and not llm.called
 assert send.call_args.args[0]["Subject"].startswith("ALERTA")
 
 # modo collect: sem segredos, sem LLM, sem e-mail
-code, llm, send = run(fallback, MODE="collect", LLM_API_KEY="", SMTP_PASSWORD="")
+code, llm, send = run(lambda url, **_: response(RSS), MODE="collect", LLM_API_KEY="", SMTP_PASSWORD="")
 assert code == 0 and not llm.called and not send.called
 
 # modo email: envia sem ler feeds nem chamar o LLM

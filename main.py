@@ -17,11 +17,11 @@ import nh3
 import requests
 
 DEFAULT_ACCOUNTS = "huggingface,satyanadella,karpathy,BillGates"
-DEFAULT_INSTANCES = "nitter.netbub.com,nitter.ip6arpa.uk,xcopy.uk"
+DEFAULT_INSTANCES = "nitter.netbub.com,xcopy.uk"
 # Qualquer API compatível com a da OpenAI serve: troque LLM_BASE_URL, LLM_MODEL e LLM_API_KEY.
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
-RETRY_WAITS = (15, 45)  # segundos entre as tentativas na mesma instância
+RETRY_WAITS = (30, 120, 300)  # segundos entre as tentativas na instância principal
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/140.0 Safari/537.36"
@@ -83,13 +83,14 @@ def fetch_feeds(accounts, instances, since, down):
     """Lê todas as instâncias e junta as postagens: cada uma pode omitir postagens diferentes.
 
     Devolve {(conta, número): postagem}, ou None se nenhuma respondeu.
-    `down` guarda as instâncias fora do ar, para não repetir a espera em cada conta.
+    A primeira da lista é a principal e a única em que vale a pena insistir. `down` guarda as
+    que estão fora do ar, para não repetir a espera em cada conta.
     """
     path = ",".join(accounts)
     merged = None
     for instance in instances:
         url = f"https://{instance}/{path}/rss"
-        entries = read_feed(url, () if instance in down else RETRY_WAITS)
+        entries = read_feed(url, RETRY_WAITS if instance == instances[0] and instance not in down else ())
         if entries is None:
             down.add(instance)
             continue
@@ -134,9 +135,9 @@ def to_post(entry, since):
 
 
 def collect(accounts, instances, since, batch_size):
-    """Devolve (postagens agrupadas por conta, contas que falharam)."""
+    """Devolve (postagens por conta, contas sem nenhum feed, contas sem a instância principal)."""
     size = batch_size if batch_size > 0 else len(accounts)
-    posts, failed, down = {}, [], set()
+    posts, failed, partial, down = {}, [], [], set()
     for start in range(0, len(accounts), size):
         if start:
             time.sleep(2)  # gentileza com instâncias públicas
@@ -145,12 +146,14 @@ def collect(accounts, instances, since, batch_size):
         if found is None:
             failed += batch
             continue
+        if instances[0] in down:
+            partial += batch
         posts.update(found)
     grouped, names = {}, {}
     for (account, _), post in sorted(posts.items(), key=lambda i: (i[0][0], i[1]["publicado_utc"])):
         # As instâncias podem diferir nas maiúsculas do nome da conta.
         grouped.setdefault(names.setdefault(account, post["conta"]), []).append(post)
-    return grouped, failed
+    return grouped, failed, partial
 
 
 def summarize(grouped):
@@ -196,7 +199,13 @@ def summarize(grouped):
     return text
 
 
-def build_html(summary, grouped, failed, instances):
+def partial_notice(partial):
+    names = ", ".join("@" + html.escape(a) for a in partial)
+    return ("<p><strong>Aviso:</strong> a fonte principal não respondeu e a reserva pode estar "
+            f"desatualizada. Podem faltar postagens de: {names}.</p>")
+
+
+def build_html(summary, grouped, failed, partial, instances):
     """Sanitiza o HTML do modelo e garante que nenhuma postagem ficou sem link."""
     body = re.sub(r"^\s*```(?:html)?|```\s*$", "", summary.strip())
     for host in instances:
@@ -213,6 +222,8 @@ def build_html(summary, grouped, failed, instances):
     if failed:
         names = ", ".join("@" + html.escape(a) for a in failed)
         body += f"<p><strong>Aviso:</strong> não foi possível ler: {names}.</p>"
+    if partial:
+        body += partial_notice(partial)
     return (
         '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
         '<body style="font-family:Arial,sans-serif;line-height:1.5;color:#222">'
@@ -267,15 +278,16 @@ def main():
         send_email(f"Teste do x-digest - {today}", "<p>O envio por SMTP está funcionando.</p>")
         return 0
 
-    grouped, failed = collect(
+    grouped, failed, partial = collect(
         accounts, instances, now - timedelta(hours=hours), int(env("FEED_BATCH_SIZE", "1"))
     )
 
     if mode == "collect":
         for account, posts in grouped.items():
             log.info("@%s: %d postagem(ns)", account, len(posts))
-        log.info("Total: %d | contas com falha: %s", sum(map(len, grouped.values())), failed or "nenhuma")
-        return 1 if failed else 0
+        log.info("Total: %d | contas com falha: %s | sem a instância principal: %s",
+                 sum(map(len, grouped.values())), failed or "nenhuma", partial or "nenhuma")
+        return 1 if failed or partial else 0
 
     if len(failed) == len(accounts):
         send_email(
@@ -283,6 +295,11 @@ def main():
             "<p>Nenhuma instância do Nitter configurada respondeu com um feed válido: "
             f"{html.escape(', '.join(instances))}.</p><p>Atualize NITTER_INSTANCES.</p>",
         )
+        return 1
+
+    if not grouped and partial:
+        # Sem isto, uma reserva desatualizada parece um dia sem postagens.
+        send_email(f"ALERTA: coleta do X incompleta - {today}", partial_notice(partial))
         return 1
 
     if not grouped:
@@ -297,7 +314,7 @@ def main():
         # API gratuita pode falhar: envia a lista sem resumo e deixa a execução vermelha.
         log.error("Sem resumo: %s", error)
         summary, code = "<p><strong>O resumo por IA falhou hoje.</strong></p>", 1
-    send_email(f"Resumo Diário do X - {today}", build_html(summary, grouped, failed, instances))
+    send_email(f"Resumo Diário do X - {today}", build_html(summary, grouped, failed, partial, instances))
     return code
 
 
