@@ -1,8 +1,9 @@
 name: Resumo diário do X
+# O nome separa o resumo diário dos testes: a janela é calculada pelos diários que deram certo.
+run-name: ${{ inputs.mode == 'full' && inputs.lookback_hours == '' && 'X - resumo diário' || 'X - teste manual' }}
 
 on:
-  schedule:
-    - cron: "0 8 * * *" # 08:00 UTC
+  # Disparado pelo cron-job.org às 05:00 de Salvador; o agendamento do GitHub atrasava cerca de 8 h.
   workflow_dispatch:
     inputs:
       mode:
@@ -11,8 +12,8 @@ on:
         options: [full, collect, email]
         default: full
       lookback_hours:
-        description: "Janela em horas (use 168 para testar)"
-        default: "24"
+        description: "Janela em horas (168 para testar; vazio = desde o último resumo diário)"
+        default: ""
       retry_wait_minutes:
         description: "Espera antes da segunda tentativa, em minutos"
         default: "60"
@@ -46,10 +47,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LOOKBACK_INPUT: ${{ inputs.lookback_hours }}
         run: |
-          # O GitHub atrasa o agendamento em horas: a janela começa na última execução que deu certo.
-          hours="${LOOKBACK_INPUT:-24}"
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily_x_digest.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty') || last=""
+          # Sem janela informada, começa no último resumo diário que deu certo, para não deixar lacunas.
+          hours="$LOOKBACK_INPUT"
+          if [ -z "$hours" ]; then
+            hours=24
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily_x_digest.yml/runs?branch=main&status=success&per_page=100" --jq '[.workflow_runs[] | select(.display_title == "X - resumo diário")][0].created_at // empty') || last=""
             if [ -n "$last" ]; then
               minutes=$(( ($(date +%s) - $(date -d "$last" +%s)) / 60 + 5 ))
               hours=$(awk -v m="$minutes" 'BEGIN { h = m / 60; if (h > 168) h = 168; printf "%.2f", h }')

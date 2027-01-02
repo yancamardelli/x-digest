@@ -56,8 +56,12 @@ No campo `mode` do **Run workflow**:
 3. Abra a execução e veja o log do passo `python main.py`. Confira também o spam.
 
 ## Comportamentos a conhecer
-- O agendamento é 08:00 UTC (05:00 em Salvador), mas o GitHub pode atrasá-lo em várias horas.
-  A janela começa na última execução agendada que deu certo, para não deixar lacunas.
+- O [cron-job.org](https://console.cron-job.org) dispara o resumo do X às 05:00 e o do Reddit e
+  Instagram às 05:30 (Salvador), porque o agendamento do GitHub atrasava cerca de 8 horas.
+  Cada tarefa faz `POST https://api.github.com/repos/yancamardelli/x-digest/actions/workflows/ARQUIVO.yml/dispatches`
+  com o corpo `{"ref":"main"}` e um token do GitHub restrito a este repositório (só Actions: write).
+  Quando o token vencer, gere outro e troque-o nas duas tarefas.
+- A janela do X começa no último resumo diário que deu certo, para não deixar lacunas.
 - Retweets usam a data da postagem original: retweet de algo com mais de 24 h não entra.
 - Cada feed traz uma quantidade limitada de itens; uma conta muito ativa pode ter postagens cortadas.
 - Instâncias públicas podem bloquear os servidores do GitHub. O script não tenta contornar
@@ -68,7 +72,6 @@ No campo `mode` do **Run workflow**:
 - Sem postagens novas, não há e-mail.
 - Se o LLM falhar, o e-mail segue só com a lista de postagens e a execução fica vermelha.
 - A API gratuita da NVIDIA é de teste: os termos dela excluem uso em produção.
-- Em repositório público, o GitHub desativa o agendamento após 60 dias sem atividade.
 
 ## Resumo do Reddit e do Instagram
 `redes.py` envia um e-mail diário para cada rede, separados do resumo do X, só para o dono do repositório.

@@ -1,8 +1,7 @@
 name: Resumo diário do Reddit e Instagram
 
 on:
-  schedule:
-    - cron: "30 8 * * *" # 08:30 UTC
+  # Disparado pelo cron-job.org às 05:30 de Salvador; o agendamento do GitHub atrasava cerca de 8 h.
   workflow_dispatch:
     inputs:
       mode:
